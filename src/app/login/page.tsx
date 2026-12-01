@@ -1,218 +1,238 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Wallet } from "lucide-react";
+import { Eye, EyeOff, FlaskConical } from "lucide-react";
+import { PapiFace } from "@/components/Papi";
+import { FullScreenLoading } from "@/components/States";
+import { FormError } from "@/components/ui";
 import { mapFirebaseAuthError, useAuth } from "@/contexts/AuthContext";
-import { FirebaseNotConfiguredNotice } from "@/components/AuthGuard";
-import { LoadingState } from "@/components/States";
+import { seedSampleData } from "@/lib/sampleData";
+import { listAllTransactions } from "@/lib/transactions";
 
 export default function LoginPage() {
-  const { user, loading, configured, signIn, signUp, signInWithGoogle } =
-    useAuth();
+  const { user, loading, configured } = useAuth();
   const router = useRouter();
 
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
   useEffect(() => {
-    if (configured && !loading && user) {
-      router.replace("/");
-    }
-  }, [configured, loading, user, router]);
+    if (!loading && user) router.replace("/");
+  }, [loading, user, router]);
 
-  if (!configured) {
-    return <FirebaseNotConfiguredNotice />;
-  }
+  if (loading || user) return <FullScreenLoading />;
 
-  if (loading || user) {
-    return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-slate-50">
-        <LoadingState label="Carregando..." />
+  return (
+    <div className="grid min-h-[100dvh] bg-bg lg:grid-cols-[1.1fr_1fr]">
+      <div className="flex flex-col items-center justify-center gap-5 bg-navy px-6 py-8 text-center text-cream lg:gap-8 lg:p-12">
+        <Image
+          src="/brand/papi-logo.webp"
+          alt="Papi Finanças. O caos tem gerente."
+          width={480}
+          height={494}
+          priority
+          className="hidden h-auto w-[min(480px,36vw)] min-w-[360px] lg:block"
+        />
+        <PapiFace size={128} priority className="lg:hidden" />
+        <div>
+          <p className="text-2xl font-bold uppercase leading-tight lg:text-4xl">
+            O cabelo foi.
+            <br />O boleto ficou.
+          </p>
+          <p className="mt-3 text-sm text-cream/80 lg:text-base">
+            <strong className="text-gold">Papi Finanças.</strong> O caos tem gerente.
+          </p>
+        </div>
       </div>
-    );
-  }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+      <div
+        className="flex items-center justify-center px-5 py-8"
+        style={{ paddingBottom: "max(2rem, env(safe-area-inset-bottom))" }}
+      >
+        <div className="w-full max-w-sm">{configured ? <AccountForm /> : <LocalEntry />}</div>
+      </div>
+    </div>
+  );
+}
+
+function LocalEntry() {
+  const { enterLocal } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function enter(withSamples: boolean) {
+    setBusy(true);
     setError(null);
-
-    if (!email.trim() || !password) {
-      setError("Preencha e-mail e senha.");
-      return;
-    }
-
-    setSubmitting(true);
     try {
-      if (mode === "login") {
-        await signIn(email, password);
-      } else {
-        await signUp(email, password);
+      // Nunca mistura exemplo com lançamentos de verdade
+      if (withSamples && (await listAllTransactions("local")).length === 0) {
+        await seedSampleData("local");
       }
-      router.replace("/");
+      enterLocal();
     } catch (err) {
-      setError(mapFirebaseAuthError(err));
-      setSubmitting(false);
-    }
-  }
-
-  async function handleGoogleSignIn() {
-    setError(null);
-    setSubmitting(true);
-    try {
-      await signInWithGoogle();
-      router.replace("/");
-    } catch (err) {
-      setError(mapFirebaseAuthError(err));
-      setSubmitting(false);
+      setError(err instanceof Error ? err.message : "O navegador bloqueou o armazenamento.");
+      setBusy(false);
     }
   }
 
   return (
-    <div
-      className="flex min-h-[100dvh] flex-col justify-center bg-[#F4F6F8] px-5 py-8 dark:bg-[#090D16]"
-      style={{
-        paddingTop: "max(2rem, env(safe-area-inset-top))",
-        paddingBottom: "max(2rem, env(safe-area-inset-bottom))",
-      }}
-    >
-      <div className="mx-auto w-full max-w-sm rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-emerald-400 shadow-xs dark:bg-emerald-500/15">
-            <Wallet className="h-6 w-6" />
-          </div>
-          <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
-            Papi Finanças
-          </p>
-          <h1 className="mt-0.5 text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Assistente Financeiro
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {mode === "login"
-              ? "Entre para acompanhar suas finanças"
-              : "Crie sua conta gratuita"}
-          </p>
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">Chame o Papi</h1>
+      <p className="text-sm text-ink-2">
+        Modo local: sem cadastro, e os dados ficam só neste navegador.
+      </p>
+      <FormError message={error} />
+      <button type="button" disabled={busy} className="btn btn-primary w-full" onClick={() => enter(false)}>
+        Entrar zerado
+      </button>
+      <button type="button" disabled={busy} className="btn btn-ghost w-full" onClick={() => enter(true)}>
+        <FlaskConical className="h-4 w-4" aria-hidden />
+        Entrar com dados de exemplo
+      </button>
+      <details className="text-sm text-ink-2">
+        <summary className="inline-flex min-h-11 items-center underline underline-offset-4">
+          Quero login e nuvem (Firebase)
+        </summary>
+        <p className="mt-1">
+          Copie <code>.env.example</code> para <code>.env.local</code>, preencha as variáveis
+          NEXT_PUBLIC_FIREBASE e reinicie o servidor. Os dados locais não são migrados.
+        </p>
+      </details>
+    </div>
+  );
+}
+
+function AccountForm() {
+  const { signIn, signUp, signInWithGoogle, resetPassword } = useAuth();
+  const router = useRouter();
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const isLogin = mode === "login";
+
+  async function run(action: () => Promise<void>, goHome: boolean) {
+    setError(null);
+    setNotice(null);
+    setSubmitting(true);
+    try {
+      await action();
+      if (goHome) router.replace("/");
+    } catch (err) {
+      setError(mapFirebaseAuthError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim() || !password) {
+      setError("Bote e-mail e senha, que eu não adivinho.");
+      return;
+    }
+    void run(() => (isLogin ? signIn(email, password) : signUp(email, password)), true);
+  }
+
+  function handleReset() {
+    if (!email.trim()) {
+      setError("Escreva seu e-mail ali em cima primeiro.");
+      return;
+    }
+    void run(async () => {
+      await resetPassword(email);
+      setNotice("Se esse e-mail tiver conta, o link de senha nova já está a caminho.");
+    }, false);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold">{isLogin ? "Voltou, foi?" : "Criou coragem, foi?"}</h1>
+        <p className="mt-1 text-sm text-ink-2">
+          {isLogin ? "Entre, que a calculadora já tá ligada e o julgamento também." : "Crie sua conta. É de graça, ao contrário de tudo que você fez este mês."}
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div>
+          <label htmlFor="email" className="mb-1.5 block text-sm font-bold">E-mail</label>
+          <input
+            id="email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="voce@exemplo.com"
+            className="field"
+          />
         </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label
-              htmlFor="email"
-              className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
-            >
-              E-mail
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="voce@exemplo.com"
-              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder-slate-400"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="password"
-              className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
-            >
-              Senha
-            </label>
+        <div>
+          <label htmlFor="password" className="mb-1.5 block text-sm font-bold">Senha</label>
+          <div className="relative">
             <input
               id="password"
-              type="password"
-              autoComplete={
-                mode === "login" ? "current-password" : "new-password"
-              }
-              required
-              minLength={6}
+              type={showPassword ? "text" : "password"}
+              autoComplete={isLogin ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Mínimo 6 caracteres"
-              className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder-slate-400"
+              placeholder="Mínimo de 6 caracteres"
+              className="field !pr-12"
             />
-          </div>
-
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700"
+            <button
+              type="button"
+              className="icon-btn absolute right-0.5 top-0.5"
+              aria-label={showPassword ? "Esconder senha" : "Mostrar senha"}
+              onClick={() => setShowPassword((v) => !v)}
             >
-              {error}
-            </div>
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
+          {isLogin ? (
+            <button type="button" disabled={submitting} onClick={handleReset} className="min-h-11 text-sm text-ink-2 underline underline-offset-4">
+              Esqueci a senha
+            </button>
           ) : null}
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="min-h-12 w-full rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white shadow-sm active:bg-emerald-700 disabled:opacity-60"
-          >
-            {submitting
-              ? "Aguarde..."
-              : mode === "login"
-                ? "Entrar"
-                : "Criar conta"}
-          </button>
-        </form>
-
-        <div className="my-4 flex items-center gap-3">
-          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-          <span className="text-xs font-medium text-slate-400">ou</span>
-          <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
         </div>
 
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={handleGoogleSignIn}
-          className="flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-800 shadow-xs active:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:active:bg-slate-700"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            className="h-5 w-5 shrink-0"
-          >
-            <path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-            />
-          </svg>
-          <span>Continuar com Google</span>
+        <FormError message={error} />
+        {notice ? (
+          <p role="status" className="rounded-xl bg-good-soft px-4 py-3 text-sm text-good">{notice}</p>
+        ) : null}
+
+        <button type="submit" disabled={submitting} className="btn btn-primary w-full">
+          {submitting ? "Conferindo..." : isLogin ? "Entrar" : "Criar conta"}
         </button>
+      </form>
 
-        <div className="mt-5 text-center">
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === "login" ? "register" : "login");
-              setError(null);
-            }}
-            className="min-h-11 px-3 text-sm font-medium text-emerald-700 active:underline"
-          >
-            {mode === "login"
-              ? "Não tem conta? Cadastre-se"
-              : "Já tem conta? Entrar"}
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        disabled={submitting}
+        onClick={() => void run(signInWithGoogle, true)}
+        className="btn btn-ghost w-full"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0">
+          <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z" />
+          <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
+          <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
+        </svg>
+        Continuar com Google
+      </button>
+
+      <button
+        type="button"
+        className="min-h-11 text-sm underline underline-offset-4"
+        onClick={() => {
+          setMode(isLogin ? "register" : "login");
+          setError(null);
+          setNotice(null);
+        }}
+      >
+        {isLogin ? "Ainda não tem conta? Crie uma" : "Já tem conta? Entre"}
+      </button>
     </div>
   );
 }

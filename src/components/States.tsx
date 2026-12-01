@@ -1,14 +1,29 @@
-import { AlertCircle, Inbox } from "lucide-react";
+"use client";
 
-export function LoadingState({ label = "Carregando..." }: { label?: string }) {
+import { useEffect, useState } from "react";
+import { PapiFace, Sticker, type StickerName } from "@/components/Papi";
+import { LOADING_LINES, pick } from "@/lib/papiVoice";
+
+export function LoadingState({ label }: { label?: string }) {
+  // Sorteia depois de montar para não divergir do HTML do servidor
+  const [line, setLine] = useState(label ?? "Carregando...");
+  useEffect(() => {
+    if (!label) setLine(pick("loading", LOADING_LINES));
+  }, [label]);
+
   return (
-    <div
-      className="flex flex-col items-center justify-center gap-3 py-12 text-slate-500 dark:text-slate-400"
-      role="status"
-      aria-live="polite"
-    >
-      <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-600 dark:border-slate-800 dark:border-t-emerald-400" />
-      <p className="text-sm font-medium">{label}</p>
+    <div className="flex flex-col items-center justify-center gap-3 py-14 text-ink-2" role="status">
+      <PapiFace size={72} className="animate-bounce" />
+      <p className="text-sm">{line}</p>
+    </div>
+  );
+}
+
+/** Ocupa a tela inteira: sessão, redirecionamentos. */
+export function FullScreenLoading() {
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center">
+      <LoadingState />
     </div>
   );
 }
@@ -17,23 +32,19 @@ export function EmptyState({
   title,
   description,
   action,
+  sticker = "boleto",
 }: {
   title: string;
   description: string;
   action?: React.ReactNode;
+  sticker?: StickerName;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-10 text-center dark:border-slate-800 dark:bg-slate-900">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-        <Inbox className="h-6 w-6" />
-      </div>
-      <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">
-        {title}
-      </h3>
-      <p className="mt-1 max-w-xs text-sm text-slate-500 dark:text-slate-400">
-        {description}
-      </p>
-      {action ? <div className="mt-4">{action}</div> : null}
+    <div className="card flex flex-col items-center px-6 py-10 text-center">
+      <Sticker name={sticker} width={96} className="mb-4" />
+      <h3 className="text-base font-bold">{title}</h3>
+      <p className="mt-1.5 max-w-sm text-sm text-ink-2">{description}</p>
+      {action ? <div className="mt-5">{action}</div> : null}
     </div>
   );
 }
@@ -46,21 +57,12 @@ export function ErrorState({
   onRetry?: () => void;
 }) {
   return (
-    <div
-      className="flex flex-col items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-6 py-8 text-center dark:border-rose-500/30 dark:bg-rose-950/30"
-      role="alert"
-    >
-      <AlertCircle className="mb-2 h-7 w-7 text-rose-600 dark:text-rose-400" />
-      <p className="text-sm font-medium text-rose-800 dark:text-rose-200">
-        {message}
-      </p>
+    <div className="card flex flex-col items-center px-6 py-10 text-center" role="alert">
+      <Sticker name="fogo" width={88} className="mb-4" />
+      <p className="max-w-sm text-sm">{message}</p>
       {onRetry ? (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="mt-4 min-h-11 rounded-xl bg-rose-600 px-5 text-sm font-semibold text-white active:bg-rose-700"
-        >
-          Tentar novamente
+        <button type="button" onClick={onRetry} className="btn btn-primary mt-5">
+          Tentar de novo
         </button>
       ) : null}
     </div>

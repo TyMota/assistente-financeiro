@@ -1,0 +1,36 @@
+import type {
+  Recurrence,
+  Transaction,
+  TransactionFields,
+  UserSettings,
+} from "../types";
+
+export type WriteOp =
+  | { kind: "set"; tx: Transaction }
+  | { kind: "update"; id: string; fields: TransactionFields }
+  | { kind: "delete"; id: string };
+
+/**
+ * Operações mínimas de persistência. As regras de negócio ficam em
+ * transactions.ts / recurrences.ts e valem igual para Firebase e modo local.
+ */
+export interface DataStore {
+  newId(uid: string): string;
+  listByRange(uid: string, start: string, end: string): Promise<Transaction[]>;
+  listByField(
+    uid: string,
+    field: "installmentGroupId" | "recurrenceId",
+    value: string,
+  ): Promise<Transaction[]>;
+  listAll(uid: string): Promise<Transaction[]>;
+  get(uid: string, id: string): Promise<Transaction | null>;
+  /** Aplica tudo ou nada */
+  commit(uid: string, ops: WriteOp[]): Promise<void>;
+
+  listRecurrences(uid: string): Promise<Recurrence[]>;
+  saveRecurrence(uid: string, recurrence: Recurrence): Promise<void>;
+  deleteRecurrence(uid: string, id: string): Promise<void>;
+
+  getSettings(uid: string): Promise<UserSettings>;
+  saveSettings(uid: string, settings: UserSettings): Promise<void>;
+}

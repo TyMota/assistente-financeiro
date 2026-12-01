@@ -2,103 +2,151 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { LogOut, Mail, Monitor, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Download, FlaskConical, LogOut, Monitor, Moon, Sun, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
+import { PapiFace } from "@/components/Papi";
+import { SectionTitle, Segmented, Sheet } from "@/components/ui";
+import { useAppData } from "@/contexts/AppDataContext";
+import { useAssistant } from "@/contexts/AssistantContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { ThemePreference, useTheme } from "@/contexts/ThemeContext";
-
-const THEME_OPTIONS: Array<{
-  value: ThemePreference;
-  label: string;
-  icon: typeof Sun;
-}> = [
-  { value: "light", label: "Claro", icon: Sun },
-  { value: "dark", label: "Escuro", icon: Moon },
-  { value: "system", label: "Sistema", icon: Monitor },
-];
+import { useToast } from "@/contexts/ToastContext";
+import { downloadCsv } from "@/lib/exportCsv";
+import { getTodayDateString } from "@/lib/format";
+import { seedSampleData } from "@/lib/sampleData";
+import { clearLocalData } from "@/lib/store/localStore";
+import { listAllTransactions } from "@/lib/transactions";
 
 function ProfileContent() {
   const { user, logout } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { notifyChange } = useAppData();
+  const { clear } = useAssistant();
+  const toast = useToast();
   const router = useRouter();
-  const [signingOut, setSigningOut] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [confirmingWipe, setConfirmingWipe] = useState(false);
+  const uid = user!.uid;
 
-  async function handleLogout() {
-    setSigningOut(true);
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
     try {
-      await logout();
-      router.replace("/login");
+      await action();
+    } catch (err) {
+      toast({ tone: "error", message: err instanceof Error ? err.message : "Não deu certo. Tente de novo." });
     } finally {
-      setSigningOut(false);
+      setBusy(false);
     }
   }
 
-  return (
-    <AppShell title="Perfil" showAddButton={false}>
-      <div className="space-y-4">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
-              <Mail className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                Conta conectada
-              </p>
-              <p className="truncate text-base font-semibold text-slate-900 dark:text-white">
-                {user?.email ?? "Usuário autenticado"}
-              </p>
-            </div>
-          </div>
+  const exportAll = () =>
+    run(async () => {
+      const items = await listAllTransactions(uid);
+      if (!items.length) return toast({ message: "Exportar o quê? Tá vazio." });
+      downloadCsv(items, `papi-financas-${getTodayDateString()}.csv`);
+    });
 
-          <div className="mt-4 flex items-start gap-2.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-            <p>
-              Seus lançamentos ficam salvos de forma isolada na sua conta
-              Firebase e protegidos pelas regras de acesso.
+  const seed = () =>
+    run(async () => {
+      if ((await listAllTransactions(uid)).length > 0) {
+        return toast({ message: "Você já tem lançamento de verdade. Não vou misturar com os de mentira." });
+      }
+      await seedSampleData(uid);
+      notifyChange();
+      toast({ message: "Pronto, seis meses de perrengue inventado." });
+      router.push("/");
+    });
+
+  return (
+    <AppShell title="Perfil">
+      <div className="mx-auto max-w-xl space-y-5">
+        <section className="pop flex items-center gap-4 bg-navy p-5 text-cream">
+          <PapiFace size={88} />
+          <div className="min-w-0">
+            <p className="text-xs text-cream/75">{user?.isLocal ? "Você está no" : "Conta conectada"}</p>
+            <p className="truncate text-lg font-bold">{user?.isLocal ? "Modo local" : (user?.email ?? "Sem e-mail")}</p>
+            <p className="mt-1 text-sm text-cream/80">
+              {user?.isLocal
+                ? "Os dados moram só neste navegador. Limpar o navegador apaga tudo."
+                : "Seus lançamentos ficam na sua conta e só você acessa."}
             </p>
           </div>
-        </div>
+        </section>
 
-        {/* Aparência (Modo Claro / Escuro / Sistema) */}
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-          <p className="mb-3 text-sm font-bold text-slate-900 dark:text-white">
-            Aparência
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            {THEME_OPTIONS.map((opt) => {
-              const Icon = opt.icon;
-              const active = theme === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setTheme(opt.value)}
-                  className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl border text-xs font-semibold transition-colors ${
-                    active
-                      ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-500/15 dark:text-emerald-300"
-                      : "border-slate-200 bg-white text-slate-600 active:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <section className="card p-5">
+          <SectionTitle>Aparência</SectionTitle>
+          <Segmented<ThemePreference>
+            label="Tema"
+            value={theme}
+            onChange={setTheme}
+            options={[
+              { value: "light", label: "Claro", icon: <Sun className="h-4 w-4" aria-hidden /> },
+              { value: "dark", label: "Escuro", icon: <Moon className="h-4 w-4" aria-hidden /> },
+              { value: "system", label: "Auto", icon: <Monitor className="h-4 w-4" aria-hidden /> },
+            ]}
+          />
+        </section>
+
+        <section className="card space-y-3 p-5">
+          <SectionTitle>Seus dados</SectionTitle>
+          <button type="button" disabled={busy} className="btn btn-ghost w-full" onClick={exportAll}>
+            <Download className="h-4 w-4" aria-hidden />
+            Exportar tudo em CSV
+          </button>
+          {user?.isLocal ? (
+            <>
+              <button type="button" disabled={busy} className="btn btn-ghost w-full" onClick={seed}>
+                <FlaskConical className="h-4 w-4" aria-hidden />
+                Carregar dados de exemplo
+              </button>
+              <button type="button" disabled={busy} className="btn btn-danger w-full" onClick={() => setConfirmingWipe(true)}>
+                <Trash2 className="h-4 w-4" aria-hidden />
+                Apagar dados locais
+              </button>
+            </>
+          ) : null}
+        </section>
 
         <button
           type="button"
-          disabled={signingOut}
-          onClick={handleLogout}
-          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-white px-4 text-base font-semibold text-rose-600 shadow-2xs active:bg-rose-50 disabled:opacity-60 dark:border-rose-500/30 dark:bg-slate-900 dark:text-rose-400 dark:active:bg-rose-950/30"
+          disabled={busy}
+          className="btn btn-ghost w-full"
+          onClick={() =>
+            run(async () => {
+              await logout();
+              router.replace("/login");
+            })
+          }
         >
-          <LogOut className="h-5 w-5" />
-          <span>{signingOut ? "Saindo..." : "Sair da conta"}</span>
+          <LogOut className="h-4 w-4" aria-hidden />
+          Sair
         </button>
       </div>
+
+      <Sheet open={confirmingWipe} onClose={() => setConfirmingWipe(false)} title="Apagar tudo?">
+        <p className="mb-4 text-sm">
+          Lançamentos, tetos e recorrências deste navegador somem, sem volta. Agora é sério: exporte o CSV antes, se quiser guardar.
+        </p>
+        <div className="space-y-3">
+          <button
+            type="button"
+            className="btn btn-danger w-full"
+            onClick={() => {
+              clearLocalData();
+              clear();
+              notifyChange();
+              setConfirmingWipe(false);
+              toast({ message: "Tudo apagado. Ficha limpa, por enquanto." });
+            }}
+          >
+            Apagar tudo
+          </button>
+          <button type="button" className="btn btn-ghost w-full" onClick={() => setConfirmingWipe(false)}>
+            Deixa quieto
+          </button>
+        </div>
+      </Sheet>
     </AppShell>
   );
 }
