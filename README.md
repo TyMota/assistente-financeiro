@@ -1,38 +1,273 @@
 # Papi Finanças
 
-O caos tem gerente. Finanças pessoais com lançamento por conversa, tetos por categoria,
-contas que repetem todo mês e análises. Next.js 15, React 19, Tailwind 4 e Firebase (opcional).
+> O caos tem gerente. Um assistente de finanças pessoais para registrar movimentações por conversa, acompanhar contas, organizar limites e recorrências e entender para onde o dinheiro está indo.
 
-## Rodar
+O **Papi Finanças** é uma aplicação web construída com Next.js, React, TypeScript e Firebase. Seu diferencial é o assistente Papi: o usuário pode descrever movimentações em linguagem natural e receber respostas sobre sua vida financeira, sem depender exclusivamente de formulários tradicionais.
+
+## Visão geral
+
+O projeto oferece dois modos de utilização:
+
+- **Modo local:** funciona sem configuração do Firebase. Os dados ficam armazenados no navegador utilizado e há dados de exemplo para conhecer a aplicação.
+- **Modo com Firebase:** permite autenticação e persistência dos dados na nuvem, associados à conta do usuário.
+
+> **Atenção:** os dados criados no modo local não são migrados automaticamente para o Firebase. Limpar os dados do navegador pode apagar os registros locais.
+
+## Funcionalidades
+
+### Assistente financeiro Papi
+
+- Registro de receitas e despesas a partir de mensagens em linguagem natural.
+- Identificação de valor, tipo, categoria, data e descrição da movimentação.
+- Suporte a mais de uma movimentação na mesma mensagem.
+- Conversa para consultar informações financeiras e realizar operações compatíveis com os comandos reconhecidos pelo assistente.
+- Tratamento de lançamentos pendentes, pagamentos e recebimentos.
+- Respostas com a personalidade e o tom de voz próprios do Papi.
+
+### Entrada por voz
+
+- Reconhecimento de voz pelo navegador, quando disponível.
+- Alternativa de gravação e transcrição de áudio pelo Gemini quando configurado.
+- A transcrição por Gemini é opcional e depende da variável `GEMINI_API_KEY`.
+
+### Lançamentos
+
+- Cadastro e consulta de receitas e despesas.
+- Organização por categoria, data e conta financeira.
+- Situação de pagamento: pago ou pendente.
+- Edição e visualização de lançamentos.
+- Filtros por tipo, situação, categoria e texto.
+- Exportação dos lançamentos filtrados para CSV.
+
+### Contas e movimentações entre contas
+
+- Cadastro de contas financeiras com tipo, ícone e saldo inicial.
+- Definição de conta padrão.
+- Associação de lançamentos e recorrências às respectivas contas.
+- Transferências entre contas, com origem e destino.
+- Regras para impedir a exclusão de contas que ainda tenham vínculos sem antes transferir suas movimentações para outra conta.
+
+### Planejamento financeiro
+
+- Definição de tetos mensais por categoria de despesa.
+- Acompanhamento dos valores utilizados em cada categoria.
+- Cadastro e gerenciamento de recorrências mensais.
+- Pausa de recorrências e tratamento de meses ignorados.
+- Geração das ocorrências previstas, vinculadas à recorrência que as originou.
+
+### Análises
+
+- Resumo mensal de receitas e despesas.
+- Comparação com períodos anteriores.
+- Evolução mensal e acumulada dos gastos.
+- Análise de despesas por categoria.
+- Indicadores de saldo e ritmo de gastos.
+
+### Categorias e personalização
+
+- Categorias de receitas e despesas.
+- Tipos de conta financeiros.
+- Tema claro, escuro ou automático.
+- Opção para ocultar valores financeiros na interface.
+
+### Perfil e dados
+
+- Login, criação de conta e recuperação de senha quando o Firebase está configurado.
+- Exportação dos lançamentos para CSV.
+- Carregamento de dados de exemplo no modo local.
+- Limpeza dos dados locais.
+
+## Tecnologias
+
+| Tecnologia | Utilização |
+| --- | --- |
+| [Next.js 15](https://nextjs.org/) | Framework web e rotas da aplicação |
+| [React 19](https://react.dev/) | Interface e componentes |
+| [TypeScript](https://www.typescriptlang.org/) | Tipagem estática |
+| [Tailwind CSS 4](https://tailwindcss.com/) | Estilização |
+| [Firebase Authentication](https://firebase.google.com/docs/auth) | Autenticação de usuários |
+| [Cloud Firestore](https://firebase.google.com/docs/firestore) | Persistência dos dados na nuvem |
+| [Gemini API](https://ai.google.dev/gemini-api/docs) | Transcrição opcional de áudio |
+| [Lucide React](https://lucide.dev/) | Ícones |
+| [Vitest](https://vitest.dev/) | Testes automatizados |
+
+## Requisitos
+
+- Node.js compatível com a versão do Next.js utilizada (recomenda-se Node.js 20 ou superior).
+- npm.
+- Para utilizar autenticação e persistência na nuvem: um projeto Firebase com Authentication e Cloud Firestore configurados.
+- Opcionalmente, uma chave da Gemini API para habilitar a transcrição de áudio no servidor.
+
+## Instalação e execução
+
+1. Clone o repositório:
+
+   ```bash
+   git clone https://github.com/TyMota/assistente-financeiro.git
+   cd assistente-financeiro
+   ```
+
+2. Instale as dependências:
+
+   ```bash
+   npm install
+   ```
+
+3. Inicie o ambiente de desenvolvimento:
+
+   ```bash
+   npm run dev
+   ```
+
+4. Acesse [http://localhost:3000](http://localhost:3000).
+
+O projeto também pode ser iniciado na porta `3100` com:
 
 ```bash
-npm install
 npx next dev -p 3100
 ```
 
-Abra http://localhost:3100. Sem `.env.local`, o app entra em **modo local**: os dados ficam
-só no navegador e há dados de exemplo para testar.
+## Configuração do Firebase
 
-Para login e nuvem, copie `.env.example` para `.env.local`, preencha as variáveis do Firebase,
-publique `firestore.rules` e reinicie. Dados locais não são migrados.
+Sem as variáveis do Firebase, a aplicação utiliza o modo local. Para habilitar autenticação e armazenamento na nuvem:
 
-`GEMINI_API_KEY` é opcional: só transcreve áudio em navegadores sem reconhecimento de voz.
+1. Crie um projeto no [Firebase Console](https://console.firebase.google.com/).
+2. Habilite o método de autenticação por e-mail e senha no Firebase Authentication.
+3. Crie um banco de dados Cloud Firestore.
+4. Copie o arquivo de exemplo:
 
-## Comandos
+   ```bash
+   cp .env.example .env.local
+   ```
 
-| Comando | O que faz |
+5. Preencha as variáveis com as credenciais da aplicação Web do Firebase:
+
+   ```env
+   NEXT_PUBLIC_FIREBASE_API_KEY=
+   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
+   NEXT_PUBLIC_FIREBASE_PROJECT_ID=
+   NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=
+   NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+   NEXT_PUBLIC_FIREBASE_APP_ID=
+   ```
+
+6. Publique as regras de segurança do arquivo `firestore.rules` no Firestore.
+7. Reinicie o servidor de desenvolvimento.
+
+As variáveis `NEXT_PUBLIC_FIREBASE_*` são configurações públicas do Firebase Web SDK. **Não coloque credenciais administrativas ou chaves privadas nelas.**
+
+### Transcrição de áudio com Gemini (opcional)
+
+Adicione ao `.env.local`:
+
+```env
+GEMINI_API_KEY=sua_chave_gemini
+```
+
+Essa variável é utilizada exclusivamente no servidor pela rota `/api/parse-transaction`. A rota valida o acesso quando o Firebase está configurado e aceita arquivos de áudio de até 5 MB nos formatos suportados pelo código.
+
+Sem essa chave, o usuário ainda pode digitar e, quando suportado, utilizar o reconhecimento de voz nativo do navegador. A interpretação do texto da conversa é realizada no cliente pelo mecanismo determinístico do projeto.
+
+## Scripts disponíveis
+
+| Comando | Descrição |
 | --- | --- |
-| `npm test` | Testes de parser, finanças e conversa |
-| `npm run typecheck` | Tipos |
-| `npm run lint` | ESLint |
-| `npm run build` | Build de produção |
+| `npm run dev` | Inicia o servidor de desenvolvimento |
+| `npm run build` | Gera a versão de produção |
+| `npm run start` | Inicia o servidor de produção após o build |
+| `npm run lint` | Executa o ESLint |
+| `npm run typecheck` | Verifica os tipos TypeScript |
+| `npm test` | Executa os testes automatizados do projeto |
 
-## Onde fica o quê
+## Estrutura do projeto
 
-- `src/lib/store`: persistência (Firestore e local, mesma interface)
-- `src/lib/transactions.ts`, `recurrences.ts`, `settings.ts`: regras de negócio
-- `src/lib/finance.ts`: cálculos (resumo, gasto por dia, caosômetro, séries)
-- `src/lib/naturalParser.ts` e `conversationEngine.ts`: o que o Papi entende e responde
-- `src/lib/papiVoice.ts`: a voz do Papi (baiano, ácido, sem caricatura). As regras de
-  como ele fala estão no topo do arquivo
-- `src/app/globals.css`: cores e componentes da marca
+```text
+src/
+├── app/
+│   ├── analises/           # Painel de análises financeiras
+│   ├── api/
+│   │   └── parse-transaction/ # Endpoint de transcrição de áudio
+│   ├── categorias/         # Gerenciamento de categorias
+│   ├── contas/             # Contas e transferências
+│   ├── lancamentos/        # Listagem, criação e detalhes
+│   ├── login/              # Autenticação e entrada local
+│   ├── perfil/             # Preferências e dados do usuário
+│   └── planejamento/       # Tetos e recorrências
+├── components/             # Componentes reutilizáveis da interface
+├── contexts/               # Contextos de autenticação, dados, tema e assistente
+├── fonts/                  # Fontes locais
+└── lib/
+    ├── __tests__/          # Testes automatizados
+    ├── store/              # Adaptadores de persistência local e Firestore
+    ├── conversationEngine.ts
+    ├── naturalParser.ts
+    ├── finance.ts
+    ├── financialAccounts.ts
+    ├── recurrences.ts
+    ├── transactions.ts
+    ├── settings.ts
+    └── papiVoice.ts
+
+firestore.rules             # Regras de segurança do Firestore
+.env.example                # Modelo das variáveis de ambiente
+```
+
+## Organização interna
+
+A aplicação separa a interface, as regras financeiras e a persistência:
+
+- **`src/lib/naturalParser.ts`:** interpreta mensagens e extrai informações de movimentações.
+- **`src/lib/conversationEngine.ts`:** coordena as operações e respostas do assistente.
+- **`src/lib/papiVoice.ts`:** concentra as regras de linguagem e personalidade do Papi.
+- **`src/lib/finance.ts`:** reúne cálculos e indicadores financeiros.
+- **`src/lib/transactions.ts`:** operações relacionadas aos lançamentos.
+- **`src/lib/financialAccounts.ts`:** gerenciamento de contas e transferências.
+- **`src/lib/recurrences.ts`:** regras para recorrências e geração de ocorrências.
+- **`src/lib/settings.ts`:** configurações e tetos por categoria.
+- **`src/lib/store/`:** define uma interface comum para persistência local e Firestore.
+- **`src/contexts/`:** disponibiliza dados e estados compartilhados entre as telas.
+
+## Segurança e dados
+
+- As regras do Firestore organizam os documentos por usuário (`users/{uid}`) e restringem o acesso aos dados ao proprietário autenticado.
+- As regras também validam campos e vínculos de lançamentos, recorrências, contas e categorias.
+- A chave `GEMINI_API_KEY` deve permanecer no ambiente do servidor e não deve receber o prefixo `NEXT_PUBLIC_`.
+- No modo local, os dados permanecem no navegador e não são sincronizados automaticamente com uma conta Firebase.
+
+Antes de publicar em produção, revise as regras do Firestore e as configurações do projeto Firebase para o ambiente utilizado.
+
+## Testes e qualidade
+
+Execute os comandos abaixo para verificar o projeto:
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```
+
+## Contribuição
+
+Contribuições são bem-vindas.
+
+1. Faça um fork do repositório.
+2. Crie uma branch para sua alteração:
+
+   ```bash
+   git checkout -b feat/minha-funcionalidade
+   ```
+
+3. Implemente a alteração e adicione ou atualize os testes pertinentes.
+4. Execute os comandos de validação.
+5. Envie um Pull Request explicando o problema resolvido e as mudanças realizadas.
+
+## Licença
+
+Nenhum arquivo de licença foi identificado na raiz do projeto no material analisado. Consulte o mantenedor antes de reutilizar, distribuir ou incorporar o código em outros projetos.
+
+---
+
+<p align="center">
+  Feito para colocar ordem no caos financeiro. 🧢
+</p>
