@@ -1,195 +1,182 @@
 import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  orderBy,
-  query,
-  serverTimestamp,
-  updateDoc,
-  where,
-  writeBatch,
-  type DocumentData,
-} from "firebase/firestore";
-import { getFirebaseDb } from "./firebase";
-import { getMonthRange, isValidDateString } from "./format";
-import { addMonthsToDateString, splitInstallments } from "./naturalParser";
-import { Transaction, TransactionInput } from "./types";
+  addMonthsToDateString,
+  getMonthRange,
+  getTodayDateString,
+} from "./format";
+import { assertValidTransaction } from "./store/sanitize";
+import { getStore, type WriteOp } from "./store";
+import { ensureRecurrences, skipRecurrenceMonth } from "./recurrences";
+import {
+  MAX_INSTALLMENTS,
+  Transaction,
+  TransactionFields,
+  TransactionInput,
+  TransactionStatus,
+} from "./types";
 
-function getUserTransactionsCollection(uid: string) {
-  const db = getFirebaseDb();
-  if (!db) {
-    throw new Error("Firebase não configurado.");
-  }
-  return collection(db, "users", uid, "transactions");
+/** Divide totalCents em `count` parcelas, ajustando centavos na última. */
+export function splitInstallments(totalCents: number, count: number): number[] {
+  if (count <= 1) return [totalCents];
+  const base = Math.floor(totalCents / count);
+  const parts = Array.from({ length: count }, () => base);
+  parts[count - 1] += totalCents - base * count;
+  return parts;
 }
 
-function mapDocToTransaction(id: string, data: DocumentData): Transaction {
-  return {
-    id,
-    description: String(data.description ?? ""),
-    amountCents: Number(data.amountCents ?? 0),
-    type: data.type === "income" ? "income" : "expense",
-    category: String(data.category ?? "other_expense"),
-    date: String(data.date ?? ""),
-    status: data.status === "paid" ? "paid" : "pending",
-    ...(typeof data.installmentGroupId === "string"
-      ? { installmentGroupId: data.installmentGroupId }
-      : {}),
-    ...(typeof data.installmentIndex === "number"
-      ? { installmentIndex: data.installmentIndex }
-      : {}),
-    ...(typeof data.installmentTotal === "number"
-      ? { installmentTotal: data.installmentTotal }
-      : {}),
-    ...(typeof data.totalPurchaseCents === "number"
-      ? { totalPurchaseCents: data.totalPurchaseCents }
-      : {}),
-  };
-}
-
-function validateTransactionInput(input: TransactionInput): void {
-  if (!input.description.trim()) {
-    throw new Error("Informe uma descrição para o lançamento.");
-  }
-  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-    throw new Error("Informe um valor maior que zero.");
-  }
-  if (!isValidDateString(input.date)) {
-    throw new Error("Informe uma data válida.");
-  }
-  if (!input.category) {
-    throw new Error("Selecione uma categoria.");
-  }
+/** Lista lançamentos entre dois meses (inclusive), gerando recorrências que faltam. */
+export async function listTransactionsBetweenMonths(
+  uid: string,
+  fromMonth: string,
+  toMonth: string,
+): Promise<Transaction[]> {
+  const start = getMonthRange(fromMonth).start;
+  const end = getMonthRange(toMonth).end;
+  const existing = await getStore().listByRange(uid, start, end);
+  const created = await ensureRecurrences(uid, fromMonth, toMonth, existing);
+  if (created.length === 0) return existing;
+  return [...existing, ...created].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export async function listTransactionsByMonth(
   uid: string,
   monthKey: string,
 ): Promise<Transaction[]> {
-  const { start, end } = getMonthRange(monthKey);
-  const ref = getUserTransactionsCollection(uid);
-  const q = query(
-    ref,
-    where("date", ">=", start),
-    where("date", "<=", end),
-    orderBy("date", "desc"),
-  );
+  return listTransactionsBetweenMonths(uid, monthKey, monthKey);
+}
 
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map((item) => mapDocToTransaction(item.id, item.data()));
+export async function listAllTransactions(uid: string): Promise<Transaction[]> {
+  return getStore().listAll(uid);
 }
 
 export async function getTransactionById(
   uid: string,
   id: string,
 ): Promise<Transaction | null> {
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
-
-  const docRef = doc(db, "users", uid, "transactions", id);
-  const snap = await getDoc(docRef);
-  if (!snap.exists()) return null;
-
-  return mapDocToTransaction(snap.id, snap.data());
+  return getStore().get(uid, id);
 }
 
 export async function createTransaction(
   uid: string,
   input: TransactionInput,
-): Promise<string> {
-  validateTransactionInput(input);
-  const ref = getUserTransactionsCollection(uid);
-  const created = await addDoc(ref, {
+): Promise<Transaction> {
+  assertValidTransaction(input);
+  const store = getStore();
+  const tx: Transaction = {
+    ...input,
     description: input.description.trim(),
-    amountCents: input.amountCents,
-    type: input.type,
-    category: input.category,
-    date: input.date,
-    status: input.status,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-  return created.id;
+    id: store.newId(uid),
+  };
+  await store.commit(uid, [{ kind: "set", tx }]);
+  return tx;
+}
+
+export interface InstallmentParams {
+  description: string;
+  totalCents: number;
+  category: string;
+  baseDate: string;
+  count: number;
+  startsNextMonth?: boolean;
+  /** Status das parcelas com data até hoje; as futuras ficam pendentes */
+  firstStatus?: TransactionStatus;
+  replaceSingleId?: string;
+  replaceGroupId?: string;
 }
 
 export interface InstallmentCreationResult {
   groupId: string;
   firstId: string;
-  installmentAmounts: number[];
+  transactions: Transaction[];
 }
 
-export async function createInstallmentTransactions(
-  uid: string,
-  params: {
-    description: string;
-    totalCents: number;
-    category: string;
-    baseDate: string;
-    count: number;
-    startsNextMonth?: boolean;
-    firstStatus?: "paid" | "pending";
-    replaceSingleId?: string;
-    replaceGroupId?: string;
-  },
-): Promise<InstallmentCreationResult> {
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
-
-  const ref = getUserTransactionsCollection(uid);
-  const batch = writeBatch(db);
-
-  if (params.replaceSingleId) {
-    batch.delete(doc(db, "users", uid, "transactions", params.replaceSingleId));
-  }
-
-  if (params.replaceGroupId) {
-    const existingSnap = await getDocs(
-      query(ref, where("installmentGroupId", "==", params.replaceGroupId)),
-    );
-    existingSnap.docs.forEach((d) => batch.delete(d.ref));
-  }
-
-  const groupId =
-    typeof crypto !== "undefined" && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `grp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
+/** Monta as parcelas sem gravar (pura, testável). */
+export function buildInstallments(
+  params: InstallmentParams,
+  groupId: string,
+  newId: () => string,
+  today: string,
+): Transaction[] {
   const amounts = splitInstallments(params.totalCents, params.count);
-  const startOffset = params.startsNextMonth ? 1 : 0;
-  let firstId = "";
+  const offset = params.startsNextMonth ? 1 : 0;
+  const description = params.description
+    .trim()
+    .replace(/\s*\(\d+\/\d+\)$/, "")
+    .slice(0, 110);
 
-  for (let i = 0; i < params.count; i++) {
-    const newRef = doc(ref);
-    if (i === 0) firstId = newRef.id;
-
-    const installmentDate = addMonthsToDateString(
-      params.baseDate,
-      startOffset + i,
-    );
-    const isFuture = startOffset + i > 0;
-    const status = isFuture ? "pending" : (params.firstStatus ?? "paid");
-
-    batch.set(newRef, {
-      description: `${params.description.trim()} (${i + 1}/${params.count})`,
-      amountCents: amounts[i],
+  return amounts.map((amountCents, i) => {
+    const date = addMonthsToDateString(params.baseDate, offset + i);
+    return {
+      id: newId(),
+      description: `${description} (${i + 1}/${params.count})`,
+      amountCents,
       type: "expense",
       category: params.category,
-      date: installmentDate,
-      status,
+      date,
+      // Parcela com data passada já foi cobrada; futura ainda vai doer
+      status: date <= today ? (params.firstStatus ?? "paid") : "pending",
       installmentGroupId: groupId,
       installmentIndex: i + 1,
       installmentTotal: params.count,
       totalPurchaseCents: params.totalCents,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    };
+  });
+}
+
+export async function createInstallmentTransactions(
+  uid: string,
+  params: InstallmentParams,
+): Promise<InstallmentCreationResult> {
+  if (
+    !Number.isInteger(params.count) ||
+    params.count < 2 ||
+    params.count > MAX_INSTALLMENTS
+  ) {
+    throw new Error(`O parcelamento vai de 2x a ${MAX_INSTALLMENTS}x.`);
+  }
+  if (params.totalCents < params.count) {
+    throw new Error("O valor é pequeno demais para tantas parcelas.");
+  }
+  assertValidTransaction({
+    description: params.description,
+    amountCents: params.totalCents,
+    date: params.baseDate,
+    category: params.category,
+  });
+
+  const store = getStore();
+  const ops: WriteOp[] = [];
+
+  if (params.replaceSingleId) {
+    ops.push({ kind: "delete", id: params.replaceSingleId });
+  }
+  if (params.replaceGroupId) {
+    const existing = await store.listByField(
+      uid,
+      "installmentGroupId",
+      params.replaceGroupId,
+    );
+    ops.push(...existing.map((t): WriteOp => ({ kind: "delete", id: t.id })));
   }
 
-  await batch.commit();
-  return { groupId, firstId, installmentAmounts: amounts };
+  const groupId = store.newId(uid);
+  const transactions = buildInstallments(
+    params,
+    groupId,
+    () => store.newId(uid),
+    getTodayDateString(),
+  );
+  ops.push(...transactions.map((tx): WriteOp => ({ kind: "set", tx })));
+
+  await store.commit(uid, ops);
+  return { groupId, firstId: transactions[0].id, transactions };
+}
+
+export async function updateTransactionFields(
+  uid: string,
+  id: string,
+  fields: TransactionFields,
+): Promise<void> {
+  await getStore().commit(uid, [{ kind: "update", id, fields }]);
 }
 
 export async function updateTransaction(
@@ -197,33 +184,15 @@ export async function updateTransaction(
   id: string,
   input: TransactionInput,
 ): Promise<void> {
-  validateTransactionInput(input);
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
-
-  const docRef = doc(db, "users", uid, "transactions", id);
-  await updateDoc(docRef, {
-    description: input.description.trim(),
-    amountCents: input.amountCents,
-    type: input.type,
-    category: input.category,
-    date: input.date,
-    status: input.status,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-export async function updateTransactionFields(
-  uid: string,
-  id: string,
-  fields: Partial<Pick<TransactionInput, "amountCents" | "category" | "status" | "date" | "description">>,
-): Promise<void> {
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
-  const docRef = doc(db, "users", uid, "transactions", id);
-  await updateDoc(docRef, {
-    ...fields,
-    updatedAt: serverTimestamp(),
+  assertValidTransaction(input);
+  const { description, amountCents, type, category, date, status } = input;
+  await updateTransactionFields(uid, id, {
+    description: description.trim(),
+    amountCents,
+    type,
+    category,
+    date,
+    status,
   });
 }
 
@@ -232,53 +201,71 @@ export async function updateInstallmentGroupCategory(
   groupId: string,
   category: string,
 ): Promise<void> {
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
-  const ref = getUserTransactionsCollection(uid);
-  const snap = await getDocs(
-    query(ref, where("installmentGroupId", "==", groupId)),
+  const store = getStore();
+  const items = await store.listByField(uid, "installmentGroupId", groupId);
+  await store.commit(
+    uid,
+    items.map((t): WriteOp => ({ kind: "update", id: t.id, fields: { category } })),
   );
-  const batch = writeBatch(db);
-  snap.docs.forEach((d) => {
-    batch.update(d.ref, { category, updatedAt: serverTimestamp() });
-  });
-  await batch.commit();
 }
 
 export async function toggleTransactionStatus(
   uid: string,
   id: string,
-  nextStatus: "paid" | "pending",
+  nextStatus: TransactionStatus,
 ): Promise<void> {
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
-
-  const docRef = doc(db, "users", uid, "transactions", id);
-  await updateDoc(docRef, {
-    status: nextStatus,
-    updatedAt: serverTimestamp(),
-  });
+  await updateTransactionFields(uid, id, { status: nextStatus });
 }
 
-export async function deleteTransaction(uid: string, id: string): Promise<void> {
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
+export type DeleteScope = "one" | "following" | "all";
 
-  const docRef = doc(db, "users", uid, "transactions", id);
-  await deleteDoc(docRef);
-}
-
-export async function deleteInstallmentGroup(
+/**
+ * Apaga um lançamento e devolve o que foi apagado, para permitir desfazer.
+ * Em parcelamento, `scope` decide se vai só esta, esta e as próximas, ou todas.
+ */
+export async function deleteTransaction(
   uid: string,
-  groupId: string,
-): Promise<void> {
-  const db = getFirebaseDb();
-  if (!db) throw new Error("Firebase não configurado.");
-  const ref = getUserTransactionsCollection(uid);
-  const snap = await getDocs(
-    query(ref, where("installmentGroupId", "==", groupId)),
+  id: string,
+  scope: DeleteScope = "one",
+): Promise<Transaction[]> {
+  const store = getStore();
+  const tx = await store.get(uid, id);
+  if (!tx) return [];
+
+  let targets = [tx];
+  if (scope !== "one" && tx.installmentGroupId) {
+    const group = await store.listByField(
+      uid,
+      "installmentGroupId",
+      tx.installmentGroupId,
+    );
+    targets =
+      scope === "all"
+        ? group
+        : group.filter(
+            (t) => (t.installmentIndex ?? 0) >= (tx.installmentIndex ?? 0),
+          );
+  }
+
+  // Antes de apagar: sem isso a recorrência recriaria o lançamento
+  if (tx.recurrenceId) await skipRecurrenceMonth(uid, tx, true);
+  await store.commit(
+    uid,
+    targets.map((t): WriteOp => ({ kind: "delete", id: t.id })),
   );
-  const batch = writeBatch(db);
-  snap.docs.forEach((d) => batch.delete(d.ref));
-  await batch.commit();
+  return targets;
+}
+
+/** Desfaz um deleteTransaction. */
+export async function restoreTransactions(
+  uid: string,
+  transactions: Transaction[],
+): Promise<void> {
+  await getStore().commit(
+    uid,
+    transactions.map((tx): WriteOp => ({ kind: "set", tx })),
+  );
+  for (const tx of transactions) {
+    if (tx.recurrenceId) await skipRecurrenceMonth(uid, tx, false);
+  }
 }

@@ -1,42 +1,65 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
-import { TransactionForm } from "@/components/TransactionForm";
+import { BackButton } from "@/components/BackButton";
+import { TransactionForm, type TransactionPlan } from "@/components/TransactionForm";
+import { useAppData } from "@/contexts/AppDataContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { createTransaction } from "@/lib/transactions";
-import { TransactionInput } from "@/lib/types";
+import { useToast } from "@/contexts/ToastContext";
+import { reactToTransaction } from "@/lib/papiVoice";
+import { createRecurrence } from "@/lib/recurrences";
+import { createInstallmentTransactions, createTransaction } from "@/lib/transactions";
+import type { TransactionInput } from "@/lib/types";
 
 function NewTransactionContent() {
   const { user } = useAuth();
+  const { notifyChange } = useAppData();
+  const toast = useToast();
   const router = useRouter();
 
-  async function handleCreate(input: TransactionInput) {
+  async function handleCreate(input: TransactionInput, plan: TransactionPlan) {
     if (!user) return;
-    await createTransaction(user.uid, input);
-    router.back();
+    if (plan.kind === "installments") {
+      await createInstallmentTransactions(user.uid, {
+        description: input.description,
+        totalCents: input.amountCents,
+        category: input.category,
+        baseDate: input.date,
+        count: plan.count,
+        startsNextMonth: plan.startsNextMonth,
+        firstStatus: input.status,
+      });
+    } else if (plan.kind === "monthly") {
+      await createRecurrence(
+        user.uid,
+        {
+          description: input.description,
+          amountCents: input.amountCents,
+          type: input.type,
+          category: input.category,
+          dayOfMonth: Number(input.date.slice(8)),
+          startMonth: input.date.slice(0, 7),
+          active: true,
+        },
+        input.status,
+      );
+    } else {
+      await createTransaction(user.uid, input);
+    }
+    notifyChange();
+    toast({ message: `Anotado. ${reactToTransaction(input)}` });
+    router.push(`/lancamentos?month=${input.date.slice(0, 7)}`);
   }
 
   return (
-    <AppShell title="Novo lançamento" showAddButton={false}>
-      <div className="mb-4">
-        <button
-          type="button"
-          onClick={() => router.back()}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium text-slate-600 active:bg-slate-200 dark:text-slate-300 dark:active:bg-slate-800"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Voltar</span>
-        </button>
-      </div>
-
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900 sm:p-6">
-        <TransactionForm
-          onSubmit={handleCreate}
-          submitLabel="Salvar lançamento"
-        />
+    <AppShell title="Novo lançamento">
+      <div className="mx-auto max-w-xl">
+        <BackButton />
+        <div className="card p-5 sm:p-6">
+          <TransactionForm onSubmit={handleCreate} submitLabel="Anote aí, Papi" />
+        </div>
       </div>
     </AppShell>
   );

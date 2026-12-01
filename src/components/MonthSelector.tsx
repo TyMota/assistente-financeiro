@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { formatMonthLabel, shiftMonthKey } from "@/lib/format";
+import { formatMonthLabel, getCurrentMonthKey, shiftMonthKey } from "@/lib/format";
 
 export function MonthSelector({
   monthKey,
@@ -10,29 +10,33 @@ export function MonthSelector({
   monthKey: string;
   onChange: (nextMonthKey: string) => void;
 }) {
+  const current = getCurrentMonthKey();
   return (
-    <div className="flex items-center justify-between rounded-full border border-slate-200/80 bg-white px-1.5 py-1 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex items-center gap-1">
       <button
         type="button"
         aria-label="Mês anterior"
         onClick={() => onChange(shiftMonthKey(monthKey, -1))}
-        className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 transition-colors active:bg-slate-100 dark:text-slate-400 dark:active:bg-slate-800"
+        className="icon-btn"
       >
         <ChevronLeft className="h-5 w-5" />
       </button>
-
-      <span className="text-sm font-bold tracking-tight text-slate-800 dark:text-slate-100">
+      <span className="min-w-40 text-center text-sm font-bold" aria-live="polite">
         {formatMonthLabel(monthKey)}
       </span>
-
       <button
         type="button"
         aria-label="Próximo mês"
         onClick={() => onChange(shiftMonthKey(monthKey, 1))}
-        className="flex h-10 w-10 items-center justify-center rounded-full text-slate-500 transition-colors active:bg-slate-100 dark:text-slate-400 dark:active:bg-slate-800"
+        className="icon-btn"
       >
         <ChevronRight className="h-5 w-5" />
       </button>
+      {monthKey !== current ? (
+        <button type="button" className="chip" onClick={() => onChange(current)}>
+          Mês atual
+        </button>
+      ) : null}
     </div>
   );
 }

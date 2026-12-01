@@ -1,25 +1,38 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Check, Clock, Trash2 } from "lucide-react";
+import { FormError, MoneyInput, Segmented } from "@/components/ui";
+import { getCategoryVisual } from "@/lib/categoryMeta";
 import {
   centsToInputString,
+  formatCurrencyFromCents,
   getTodayDateString,
   isValidDateString,
+  normalizeText,
   parseCurrencyToCents,
+  shiftDays,
 } from "@/lib/format";
+import { parseNaturalTransaction } from "@/lib/naturalParser";
+import { splitInstallments, type DeleteScope } from "@/lib/transactions";
 import {
   getCategoriesByType,
+  MAX_INSTALLMENTS,
   Transaction,
   TransactionInput,
   TransactionStatus,
   TransactionType,
 } from "@/lib/types";
 
+export type TransactionPlan =
+  | { kind: "once" }
+  | { kind: "installments"; count: number; startsNextMonth: boolean }
+  | { kind: "monthly" };
+
 interface TransactionFormProps {
   initialData?: Transaction;
-  onSubmit: (data: TransactionInput) => Promise<void>;
-  onDelete?: () => Promise<void>;
+  onSubmit: (data: TransactionInput, plan: TransactionPlan) => Promise<void>;
+  onDelete?: (scope: DeleteScope) => Promise<void>;
   submitLabel: string;
 }
 
@@ -29,288 +42,319 @@ export function TransactionForm({
   onDelete,
   submitLabel,
 }: TransactionFormProps) {
+  const today = getTodayDateString();
+  const isEdit = Boolean(initialData);
+
   const [type, setType] = useState<TransactionType>(initialData?.type ?? "expense");
   const [description, setDescription] = useState(initialData?.description ?? "");
   const [amountText, setAmountText] = useState(
     initialData ? centsToInputString(initialData.amountCents) : "",
   );
-  const [category, setCategory] = useState(
-    initialData?.category ?? getCategoriesByType(initialData?.type ?? "expense")[0].id,
-  );
-  const [date, setDate] = useState(initialData?.date ?? getTodayDateString());
-  const [status, setStatus] = useState<TransactionStatus>(
-    initialData?.status ?? "paid",
-  );
+  const [category, setCategory] = useState(initialData?.category ?? "food");
+  // Enquanto a pessoa não escolhe, a categoria acompanha a descrição
+  const [categoryTouched, setCategoryTouched] = useState(isEdit);
+  const [date, setDate] = useState(initialData?.date ?? today);
+  const [status, setStatus] = useState<TransactionStatus>(initialData?.status ?? "paid");
+  const [statusTouched, setStatusTouched] = useState(isEdit);
+  const [planKind, setPlanKind] = useState<TransactionPlan["kind"]>("once");
+  const [count, setCount] = useState(3);
+  const [startsNextMonth, setStartsNextMonth] = useState(false);
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const categories = getCategoriesByType(type);
+  const amountCents = parseCurrencyToCents(amountText);
 
-  function handleTypeChange(nextType: TransactionType) {
-    setType(nextType);
-    const nextCategories = getCategoriesByType(nextType);
-    if (!nextCategories.some((c) => c.id === category)) {
-      setCategory(nextCategories[0].id);
+  function changeType(next: TransactionType) {
+    setType(next);
+    if (!getCategoriesByType(next).some((c) => c.id === category)) {
+      setCategory(getCategoriesByType(next)[0].id);
+      setCategoryTouched(false);
     }
+    if (next === "income" && planKind === "installments") setPlanKind("once");
+  }
+
+  function changeDescription(next: string) {
+    setDescription(next);
+    if (categoryTouched) return;
+    const guess = parseNaturalTransaction(normalizeText(next));
+    if (guess.matchedKeyword && guess.type === type) setCategory(guess.category);
+  }
+
+  function changeDate(next: string) {
+    setDate(next);
+    if (!statusTouched) setStatus(next > today ? "pending" : "paid");
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    const trimmedDesc = description.trim();
-    if (!trimmedDesc) {
-      setError("Informe a descrição do lançamento.");
-      return;
-    }
-
-    const amountCents = parseCurrencyToCents(amountText);
     if (amountCents === null) {
-      setError("Informe um valor válido maior que zero (ex: 49,90).");
+      setError("Cadê o valor? Tem que ser maior que zero.");
       return;
     }
-
+    if (!description.trim()) {
+      setError("Com o quê foi? Diga, que eu não adivinho.");
+      return;
+    }
     if (!isValidDateString(date)) {
-      setError("Informe uma data válida.");
+      setError("Essa data não existe, nem aqui nem em lugar nenhum.");
+      return;
+    }
+    if (
+      planKind === "installments" &&
+      (!Number.isInteger(count) || count < 2 || count > MAX_INSTALLMENTS)
+    ) {
+      setError(`O parcelamento vai de 2x a ${MAX_INSTALLMENTS}x.`);
       return;
     }
 
     setSubmitting(true);
     try {
-      await onSubmit({
-        description: trimmedDesc,
-        amountCents,
-        type,
-        category,
-        date,
-        status,
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Não foi possível salvar o lançamento.",
+      await onSubmit(
+        { description: description.trim(), amountCents, type, category, date, status },
+        planKind === "installments"
+          ? { kind: "installments", count, startsNextMonth }
+          : { kind: planKind },
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não consegui salvar. Tente de novo.");
       setSubmitting(false);
     }
   }
 
-  async function handleDelete() {
+  async function handleDelete(scope: DeleteScope) {
     if (!onDelete) return;
     setSubmitting(true);
     setError(null);
     try {
-      await onDelete();
+      await onDelete(scope);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Não foi possível excluir o lançamento.",
-      );
+      setError(err instanceof Error ? err.message : "Não consegui apagar. Tente de novo.");
       setSubmitting(false);
       setConfirmingDelete(false);
     }
   }
 
+  const parts =
+    planKind === "installments" && amountCents && count >= 2 && count <= MAX_INSTALLMENTS
+      ? splitInstallments(amountCents, count)
+      : null;
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      {/* Tipo: Receita ou Despesa */}
+    <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+      <Segmented
+        label="Tipo"
+        value={type}
+        onChange={changeType}
+        options={[
+          { value: "expense", label: "Saiu", icon: <ArrowUpRight className="h-4 w-4 text-bad" aria-hidden /> },
+          { value: "income", label: "Entrou", icon: <ArrowDownLeft className="h-4 w-4 text-good" aria-hidden /> },
+        ]}
+      />
+
       <div>
-        <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">
-          Tipo
-        </span>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => handleTypeChange("expense")}
-            className={`min-h-12 rounded-xl border text-base font-semibold transition-colors ${
-              type === "expense"
-                ? "border-rose-600 bg-rose-50 text-rose-700 dark:border-rose-500 dark:bg-rose-500/15 dark:text-rose-300"
-                : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            }`}
-          >
-            Despesa
-          </button>
-          <button
-            type="button"
-            onClick={() => handleTypeChange("income")}
-            className={`min-h-12 rounded-xl border text-base font-semibold transition-colors ${
-              type === "income"
-                ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-500/15 dark:text-emerald-300"
-                : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            }`}
-          >
-            Receita
-          </button>
-        </div>
+        <label htmlFor="tx-amount" className="mb-1.5 block text-sm font-bold">
+          {planKind === "installments" ? "Valor total da compra" : "Valor"}
+        </label>
+        <MoneyInput id="tx-amount" big value={amountText} onChange={setAmountText} autoFocus={!isEdit} />
       </div>
 
-      {/* Descrição */}
       <div>
-        <label
-          htmlFor="tx-description"
-          className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
-        >
-          Descrição
+        <label htmlFor="tx-description" className="mb-1.5 block text-sm font-bold">
+          Com o quê?
         </label>
         <input
           id="tx-description"
           type="text"
-          required
-          maxLength={120}
+          maxLength={100}
           value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder={type === "income" ? "Ex: Salário mensal" : "Ex: Supermercado"}
-          className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder-slate-400"
+          autoComplete="off"
+          onChange={(e) => changeDescription(e.target.value)}
+          placeholder={type === "income" ? "Ex: salário" : "Ex: mercado"}
+          className="field"
         />
       </div>
 
-      {/* Valor */}
-      <div>
-        <label
-          htmlFor="tx-amount"
-          className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
-        >
-          Valor (R$)
-        </label>
-        <input
-          id="tx-amount"
-          type="text"
-          inputMode="decimal"
-          required
-          value={amountText}
-          onChange={(e) => setAmountText(e.target.value)}
-          placeholder="0,00"
-          className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:placeholder-slate-400"
-        />
-      </div>
+      <fieldset>
+        <legend className="mb-2 text-sm font-bold">Categoria</legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {categories.map((c) => {
+            const Icon = getCategoryVisual(c.id).icon;
+            const active = c.id === category;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setCategory(c.id);
+                  setCategoryTouched(true);
+                }}
+                className={`flex min-h-12 items-center gap-2.5 rounded-xl border-2 px-3 text-left text-[13px] transition-colors ${
+                  active
+                    ? "border-navy bg-teal font-bold text-navy"
+                    : "border-hair bg-surface hover:border-line"
+                }`}
+              >
+                <Icon className="h-4.5 w-4.5 shrink-0" aria-hidden />
+                <span className="min-w-0 leading-tight">{c.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
 
-      {/* Categoria */}
       <div>
-        <label
-          htmlFor="tx-category"
-          className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
-        >
-          Categoria
+        <label htmlFor="tx-date" className="mb-1.5 block text-sm font-bold">
+          Quando?
         </label>
-        <select
-          id="tx-category"
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-        >
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            id="tx-date"
+            type="date"
+            value={date}
+            onChange={(e) => changeDate(e.target.value)}
+            className="field !w-auto flex-1"
+          />
+          {[
+            ["Ontem", shiftDays(today, -1)],
+            ["Hoje", today],
+          ].map(([label, value]) => (
+            <button key={label} type="button" className="chip" aria-pressed={date === value} onClick={() => changeDate(value)}>
+              {label}
+            </button>
           ))}
-        </select>
+        </div>
       </div>
 
-      {/* Data */}
       <div>
-        <label
-          htmlFor="tx-date"
-          className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-300"
-        >
-          Data
-        </label>
-        <input
-          id="tx-date"
-          type="date"
-          required
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-base text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        <span className="mb-1.5 block text-sm font-bold">Situação</span>
+        <Segmented
+          label="Situação"
+          value={status}
+          onChange={(value) => {
+            setStatus(value);
+            setStatusTouched(true);
+          }}
+          options={[
+            { value: "paid", label: type === "income" ? "Já caiu" : "Já paguei", icon: <Check className="h-4 w-4" aria-hidden /> },
+            { value: "pending", label: type === "income" ? "A receber" : "A pagar", icon: <Clock className="h-4 w-4" aria-hidden /> },
+          ]}
         />
       </div>
 
-      {/* Status */}
-      <div>
-        <span className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">
-          Status
-        </span>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setStatus("paid")}
-            className={`min-h-12 rounded-xl border text-base font-medium transition-colors ${
-              status === "paid"
-                ? "border-emerald-600 bg-emerald-50 text-emerald-700 dark:border-emerald-500 dark:bg-emerald-500/15 dark:text-emerald-300"
-                : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            }`}
-          >
-            {type === "income" ? "Recebido" : "Pago"}
-          </button>
-          <button
-            type="button"
-            onClick={() => setStatus("pending")}
-            className={`min-h-12 rounded-xl border text-base font-medium transition-colors ${
-              status === "pending"
-                ? "border-amber-500 bg-amber-50 text-amber-800 dark:border-amber-500 dark:bg-amber-500/15 dark:text-amber-300"
-                : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            }`}
-          >
-            Pendente
-          </button>
+      {!isEdit ? (
+        <div>
+          <span className="mb-1.5 block text-sm font-bold">Repete?</span>
+          <Segmented<TransactionPlan["kind"]>
+            label="Repetição"
+            value={planKind}
+            onChange={setPlanKind}
+            options={[
+              { value: "once", label: "Uma vez" },
+              ...(type === "expense" ? [{ value: "installments" as const, label: "Parcelado" }] : []),
+              { value: "monthly", label: "Todo mês" },
+            ]}
+          />
+          {planKind === "installments" ? (
+            <div className="mt-3 space-y-3 rounded-xl bg-inset p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="tx-count" className="text-sm">
+                  Parcelas
+                </label>
+                <input
+                  id="tx-count"
+                  type="number"
+                  inputMode="numeric"
+                  min={2}
+                  max={MAX_INSTALLMENTS}
+                  value={count || ""}
+                  onChange={(e) => setCount(Math.trunc(Number(e.target.value)))}
+                  className="field !w-24"
+                />
+                {[3, 6, 10, 12].map((n) => (
+                  <button key={n} type="button" className="chip" aria-pressed={count === n} onClick={() => setCount(n)}>
+                    {n}x
+                  </button>
+                ))}
+              </div>
+              <label className="flex min-h-11 items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 accent-[#00aaa6]"
+                  checked={startsNextMonth}
+                  onChange={(e) => setStartsNextMonth(e.target.checked)}
+                />
+                A primeira parcela cai só no mês que vem
+              </label>
+              {parts ? (
+                <p className="text-sm">
+                  <strong>
+                    {count}x de {formatCurrencyFromCents(parts[0])}
+                  </strong>
+                  {parts.at(-1) !== parts[0]
+                    ? `, e a última de ${formatCurrencyFromCents(parts[parts.length - 1])}`
+                    : ""}
+                  .
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {planKind === "monthly" ? (
+            <p className="mt-3 rounded-xl bg-inset p-4 text-sm">
+              Todo dia {Number(date.slice(8)) || "?"} eu lanço como pendente e te lembro. Dá pra pausar em Planos.
+            </p>
+          ) : null}
         </div>
-      </div>
-
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
-        >
-          {error}
-        </div>
+      ) : initialData?.installmentTotal ? (
+        <p className="rounded-xl bg-inset p-4 text-sm">
+          Parcela {initialData.installmentIndex} de {initialData.installmentTotal}. As mudanças valem só para esta parcela.
+        </p>
+      ) : initialData?.recurrenceId ? (
+        <p className="rounded-xl bg-inset p-4 text-sm">
+          Repete todo mês. As mudanças valem só para este mês; para mudar todos, vá em Planos.
+        </p>
       ) : null}
 
-      <div className="space-y-3 pt-2">
-        <button
-          type="submit"
-          disabled={submitting}
-          className="min-h-12 w-full rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white shadow-sm active:bg-emerald-700 disabled:opacity-60"
-        >
-          {submitting ? "Salvando..." : submitLabel}
+      <FormError message={error} />
+
+      <div className="space-y-3">
+        <button type="submit" disabled={submitting} className="btn btn-primary w-full">
+          {submitting ? "Anotando e julgando..." : submitLabel}
         </button>
 
-        {onDelete ? (
-          confirmingDelete ? (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3">
-              <p className="mb-3 text-center text-sm font-medium text-rose-800">
-                Confirmar exclusão deste lançamento?
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setConfirmingDelete(false)}
-                  className="min-h-11 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700"
-                >
-                  Cancelar
+        {onDelete && !confirmingDelete ? (
+          <button type="button" disabled={submitting} onClick={() => setConfirmingDelete(true)} className="btn btn-ghost w-full">
+            <Trash2 className="h-4 w-4" aria-hidden />
+            Apagar
+          </button>
+        ) : null}
+        {onDelete && confirmingDelete ? (
+          <div className="space-y-2 rounded-xl border-2 border-bad p-4" role="group" aria-label="Confirmar exclusão">
+            <p className="text-sm font-bold">
+              {initialData?.installmentGroupId ? "Apagar qual parte?" : "Apagar mesmo?"}
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {(initialData?.installmentGroupId
+                ? ([
+                    ["one", "Só esta parcela"],
+                    ["following", "Esta e as próximas"],
+                    ["all", "Todas as parcelas"],
+                  ] as const)
+                : ([["one", "Apagar"]] as const)
+              ).map(([scope, label]) => (
+                <button key={scope} type="button" disabled={submitting} onClick={() => handleDelete(scope)} className="btn btn-danger flex-1">
+                  {label}
                 </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleDelete}
-                  className="min-h-11 rounded-xl bg-rose-600 text-sm font-semibold text-white active:bg-rose-700"
-                >
-                  Excluir
-                </button>
-              </div>
+              ))}
+              <button type="button" disabled={submitting} onClick={() => setConfirmingDelete(false)} className="btn btn-ghost flex-1">
+                Deixa quieto
+              </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => setConfirmingDelete(true)}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-base font-semibold text-rose-600 active:bg-rose-50"
-            >
-              <Trash2 className="h-4 w-4" />
-              <span>Excluir lançamento</span>
-            </button>
-          )
+          </div>
         ) : null}
       </div>
     </form>

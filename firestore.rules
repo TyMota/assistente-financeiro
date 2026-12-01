@@ -2,12 +2,26 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Campos comuns a lançamentos e recorrências
+    function validEntry(data) {
+      return data.description is string
+        && data.description.size() > 0
+        && data.description.size() <= 120
+        && data.amountCents is int
+        && data.amountCents > 0
+        && data.type in ['income', 'expense']
+        && data.category is string
+        && data.category.size() > 0;
+    }
+
     // Cada usuário autenticado acessa somente os próprios lançamentos em users/{uid}/transactions
     match /users/{userId}/transactions/{transactionId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
         && request.resource.data.keys().hasAll([
           'description',
           'amountCents',
@@ -16,19 +30,42 @@ service cloud.firestore {
           'date',
           'status'
         ])
-        && request.resource.data.description is string
-        && request.resource.data.description.size() > 0
-        && request.resource.data.description.size() <= 120
-        && request.resource.data.amountCents is int
-        && request.resource.data.amountCents > 0
-        && request.resource.data.type in ['income', 'expense']
-        && request.resource.data.category is string
-        && request.resource.data.category.size() > 0
+        && validEntry(request.resource.data)
         && request.resource.data.date is string
         && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && request.resource.data.status in ['paid', 'pending'];
+    }
 
-      allow delete: if request.auth != null && request.auth.uid == userId;
+    // Lançamentos que se repetem todo mês
+    match /users/{userId}/recurrences/{recurrenceId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll([
+          'description',
+          'amountCents',
+          'type',
+          'category',
+          'dayOfMonth',
+          'startMonth',
+          'active',
+          'skippedMonths'
+        ])
+        && validEntry(request.resource.data)
+        && request.resource.data.dayOfMonth is int
+        && request.resource.data.dayOfMonth >= 1
+        && request.resource.data.dayOfMonth <= 31
+        && request.resource.data.startMonth is string
+        && request.resource.data.startMonth.matches('^\\d{4}-\\d{2}$')
+        && request.resource.data.active is bool
+        && request.resource.data.skippedMonths is list;
+    }
+
+    // Orçamentos do usuário
+    match /users/{userId}/settings/main {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.budgets is map
+        && request.resource.data.budgets.size() <= 50;
     }
 
     // Bloqueia qualquer outro acesso por padrão

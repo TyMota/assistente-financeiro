@@ -1,205 +1,222 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard,
+  ChartColumn,
+  Eye,
+  EyeOff,
+  Home,
   ListOrdered,
   Moon,
   Plus,
   Sun,
-  User,
-  Wallet,
+  Target,
+  UserRound,
 } from "lucide-react";
+import { ChatPanel } from "@/components/ChatPanel";
+import { PapiFace } from "@/components/Papi";
+import { Sheet } from "@/components/ui";
+import { useAppData } from "@/contexts/AppDataContext";
+import { useAssistant } from "@/contexts/AssistantContext";
+import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
 
-const NAV_ITEMS = [
-  { href: "/", label: "Resumo", icon: LayoutDashboard },
+const NAV = [
+  { href: "/", label: "Resumo", icon: Home },
   { href: "/lancamentos", label: "Lançamentos", icon: ListOrdered },
-  { href: "/perfil", label: "Perfil", icon: User },
+  { href: "/planejamento", label: "Planos", icon: Target },
+  { href: "/analises", label: "Análises", icon: ChartColumn },
 ] as const;
+
+function isActive(pathname: string, href: string): boolean {
+  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+}
 
 export function AppShell({
   title,
   children,
-  showAddButton = true,
+  hasInlineChat = false,
 }: {
   title: string;
   children: React.ReactNode;
-  showAddButton?: boolean;
+  /** A página já mostra o chat em telas grandes */
+  hasInlineChat?: boolean;
 }) {
   const pathname = usePathname();
   const { resolvedTheme, toggleTheme } = useTheme();
+  const { hideValues, toggleHideValues } = useAppData();
+  const { user } = useAuth();
+  const { open, setOpen } = useAssistant();
+  const closeChat = () => setOpen(false);
+
+  useEffect(() => {
+    document.title = `${title} · Papi Finanças`;
+  }, [title]);
+
+  const themeLabel =
+    resolvedTheme === "dark" ? "Ativar modo claro" : "Ativar modo escuro";
 
   return (
-    <div className="flex min-h-[100dvh] w-full flex-col bg-[#F4F6F8] text-slate-900 dark:bg-[#090D16] dark:text-slate-100 md:flex-row">
-      {/* Navegação lateral para desktop */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200/80 bg-white px-4 py-6 dark:border-slate-800/80 dark:bg-[#0F1522] md:flex">
-        <div className="mb-8 flex items-center justify-between px-2">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 text-emerald-400 shadow-xs dark:bg-emerald-500/15">
-              <Wallet className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
-                Papi Finanças
-              </p>
-              <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
-                Assistente
-              </h1>
-            </div>
-          </div>
+    <div className="min-h-[100dvh] md:pl-64">
+      <a
+        href="#conteudo"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-gold focus:px-4 focus:py-2 focus:text-navy"
+      >
+        Pular para o conteúdo
+      </a>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={
-              resolvedTheme === "dark"
-                ? "Ativar modo claro"
-                : "Ativar modo escuro"
-            }
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/80 text-slate-500 active:bg-slate-100 dark:border-slate-800 dark:text-slate-400 dark:active:bg-slate-800"
-          >
-            {resolvedTheme === "dark" ? (
-              <Sun className="h-4 w-4 text-amber-400" />
-            ) : (
-              <Moon className="h-4 w-4" />
-            )}
-          </button>
-        </div>
+      {/* Lateral (desktop): sempre azul da marca */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-y-auto bg-navy px-4 py-5 text-cream md:flex dark:border-r-2 dark:border-hair">
+        <Link href="/" className="mb-6 flex items-center gap-3 rounded-2xl p-1">
+          <PapiFace size={72} priority />
+          <span>
+            <span className="block text-lg font-bold leading-tight text-gold">PAPI</span>
+            <span className="block text-sm font-bold leading-tight">FINANÇAS</span>
+            <span className="mt-1 block text-[11px] text-[#ff938c]">O caos tem gerente</span>
+          </span>
+        </Link>
 
-        <nav className="flex flex-1 flex-col gap-1" aria-label="Principal">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex min-h-11 items-center gap-3 rounded-xl px-3.5 text-sm font-semibold transition-all ${
-                  active
-                    ? "bg-slate-900 text-white shadow-xs dark:bg-emerald-600 dark:text-white"
-                    : "text-slate-600 active:bg-slate-100 dark:text-slate-400 dark:active:bg-slate-800"
-                }`}
-              >
-                <Icon
-                  className={`h-4.5 w-4.5 shrink-0 ${
+        <nav className="flex flex-col gap-1" aria-label="Principal">
+          {[...NAV, { href: "/perfil", label: "Perfil", icon: UserRound } as const].map(
+            ({ href, label, icon: Icon }) => {
+              const active = isActive(pathname, href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex min-h-12 items-center gap-3 rounded-xl px-3.5 text-sm transition-colors ${
                     active
-                      ? "text-emerald-400 dark:text-white"
-                      : "text-slate-400 dark:text-slate-500"
+                      ? "bg-teal font-bold text-navy"
+                      : "text-cream/80 hover:bg-white/10 hover:text-cream"
                   }`}
-                />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+                >
+                  <Icon className="h-5 w-5 shrink-0" aria-hidden />
+                  {label}
+                </Link>
+              );
+            },
+          )}
         </nav>
 
-        {showAddButton ? (
-          <Link
-            href="/lancamentos/novo"
-            className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-xs transition-colors active:bg-emerald-700"
-          >
-            <Plus className="h-5 w-5" />
-            <span>Novo lançamento</span>
-          </Link>
+        <Link href="/lancamentos/novo" className="btn btn-primary mt-6">
+          <Plus className="h-5 w-5" aria-hidden />
+          Novo lançamento
+        </Link>
+
+        {user?.isLocal ? (
+          <p className="mt-auto rounded-xl border-2 border-dashed border-cream/30 p-3 text-xs text-cream/80">
+            <strong className="block text-gold">Modo local</strong>
+            Tudo fica só neste navegador.
+          </p>
         ) : null}
       </aside>
 
-      {/* Área principal */}
-      <div className="flex min-h-[100dvh] flex-1 flex-col">
+      <div className="flex min-h-[100dvh] min-w-0 flex-col">
         <header
-          className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200/70 bg-[#F4F6F8]/85 px-4 py-3 backdrop-blur-xl dark:border-slate-800/80 dark:bg-[#090D16]/85 md:px-8"
-          style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+          className="sticky top-0 z-20 border-b-2 border-hair bg-bg/95 backdrop-blur"
+          style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-emerald-400 dark:bg-emerald-500/15 md:hidden">
-              <Wallet className="h-4 w-4" />
-            </div>
-            <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              {title}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2">
+          <div className="mx-auto flex w-full max-w-7xl items-center gap-1 px-4 py-2 md:px-8">
+            <h1 className="min-w-0 flex-1 truncate text-lg font-bold md:text-xl">{title}</h1>
+            {user?.isLocal ? (
+              <span className="mr-1 rounded-full border-2 border-hair px-2 py-0.5 text-[11px] text-ink-2 md:hidden">
+                Local
+              </span>
+            ) : null}
             <button
               type="button"
-              onClick={toggleTheme}
-              aria-label={
-                resolvedTheme === "dark"
-                  ? "Ativar modo claro"
-                  : "Ativar modo escuro"
-              }
-              className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-200/80 bg-white text-slate-600 active:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:active:bg-slate-800 md:hidden"
+              className="icon-btn"
+              onClick={toggleHideValues}
+              aria-label={hideValues ? "Mostrar valores" : "Esconder valores"}
+              title={hideValues ? "Mostrar valores" : "Esconder valores"}
             >
-              {resolvedTheme === "dark" ? (
-                <Sun className="h-4.5 w-4.5 text-amber-400" />
-              ) : (
-                <Moon className="h-4.5 w-4.5" />
-              )}
+              {hideValues ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
             </button>
-
-            {showAddButton ? (
-              <Link
-                href="/lancamentos/novo"
-                aria-label="Adicionar receita ou despesa"
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-slate-900 px-4 text-xs font-semibold text-white shadow-xs active:bg-slate-800 dark:bg-emerald-600 dark:active:bg-emerald-700 md:hidden"
-              >
-                <Plus className="h-4 w-4 text-emerald-400 dark:text-white" />
-                <span>Novo</span>
-              </Link>
-            ) : null}
+            <button type="button" className="icon-btn max-md:!hidden" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+              {resolvedTheme === "dark" ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+            </button>
+            <Link href="/perfil" className="icon-btn md:!hidden" aria-label="Perfil">
+              <UserRound className="h-5 w-5" />
+            </Link>
+            <Link href="/lancamentos/novo" className="icon-btn md:!hidden" aria-label="Novo lançamento">
+              <Plus className="h-6 w-6" />
+            </Link>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-12 md:pt-6">
+        <main
+          id="conteudo"
+          className="mx-auto w-full max-w-7xl flex-1 px-4 pb-36 pt-4 md:px-8 md:pb-28 md:pt-5"
+        >
           {children}
         </main>
       </div>
 
-      {/* Navegação inferior fixa para celular / WebView */}
+      {/* Inferior (celular), com o Papi no meio */}
       <nav
-        aria-label="Navegação inferior"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/80 bg-white/90 backdrop-blur-xl dark:border-slate-800/80 dark:bg-[#0F1522]/90 md:hidden"
+        aria-label="Navegação"
+        className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-navy bg-navy text-cream md:hidden dark:border-hair"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="mx-auto grid max-w-md grid-cols-3 px-2 py-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex min-h-13 flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-[11px] font-semibold transition-colors ${
-                  active
-                    ? "text-slate-900 dark:text-white"
-                    : "text-slate-400 active:text-slate-700 dark:text-slate-500 dark:active:text-slate-300"
-                }`}
-              >
-                <span
-                  className={`flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
-                    active
-                      ? "bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400"
-                      : "bg-transparent"
-                  }`}
-                >
-                  <Icon className="h-4.5 w-4.5" />
-                </span>
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <div className="mx-auto grid max-w-md grid-cols-5 items-end px-1">
+          {NAV.slice(0, 2).map((item) => (
+            <MobileTab key={item.href} {...item} active={isActive(pathname, item.href)} />
+          ))}
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="relative -mt-9 flex flex-col items-center pb-1.5 text-xs font-bold text-gold"
+          >
+            <PapiFace size={72} priority />
+            Papi
+          </button>
+          {NAV.slice(2).map((item) => (
+            <MobileTab key={item.href} {...item} active={isActive(pathname, item.href)} />
+          ))}
         </div>
       </nav>
+
+      {/* Botão flutuante (desktop) */}
+      {hasInlineChat ? null : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="pop fixed bottom-6 right-6 z-30 hidden items-center gap-3 !rounded-full bg-gold py-1.5 pl-2 pr-6 text-left text-navy transition-transform hover:scale-105 md:flex"
+        >
+          <PapiFace size={72} />
+          <span>
+            <span className="block text-xs">Gastou com quê?</span>
+            <span className="block text-base font-bold">Conte pro Papi</span>
+          </span>
+        </button>
+      )}
+
+      <Sheet open={open} onClose={closeChat} title="Fale com o Papi" flush>
+        <ChatPanel className="h-[76dvh]" autoFocus onNavigate={closeChat} />
+      </Sheet>
     </div>
+  );
+}
+
+function MobileTab({
+  href,
+  label,
+  icon: Icon,
+  active,
+}: (typeof NAV)[number] & { active: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={`flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-1 text-[10px] ${
+        active ? "font-bold text-gold" : "text-cream/75"
+      }`}
+    >
+      <Icon className="h-5 w-5" aria-hidden />
+      {label}
+    </Link>
   );
 }
