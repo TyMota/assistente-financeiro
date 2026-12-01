@@ -1,0 +1,39 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Cada usuário autenticado acessa somente os próprios lançamentos em users/{uid}/transactions
+    match /users/{userId}/transactions/{transactionId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasAll([
+          'description',
+          'amountCents',
+          'type',
+          'category',
+          'date',
+          'status'
+        ])
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 120
+        && request.resource.data.amountCents is int
+        && request.resource.data.amountCents > 0
+        && request.resource.data.type in ['income', 'expense']
+        && request.resource.data.category is string
+        && request.resource.data.category.size() > 0
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && request.resource.data.status in ['paid', 'pending'];
+
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Bloqueia qualquer outro acesso por padrão
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
