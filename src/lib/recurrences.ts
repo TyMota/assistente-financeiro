@@ -7,6 +7,8 @@ import {
 } from "./format";
 import { assertValidTransaction } from "./store/sanitize";
 import { getStore, type WriteOp } from "./store";
+import { isCategoryType } from "./categories";
+import { resolveAccountId } from "./financialAccounts";
 import {
   Recurrence,
   RecurrenceInput,
@@ -47,6 +49,7 @@ export function buildMissingOccurrences(
         amountCents: rec.amountCents,
         type: rec.type,
         category: rec.category,
+        accountId: rec.accountId,
         date: dateInMonth(month, rec.dayOfMonth),
         status: "pending",
         recurrenceId: rec.id,
@@ -109,6 +112,8 @@ export async function createRecurrence(
   assertValidTransaction({ ...input, date: firstDate });
 
   const store = getStore();
+  if (!isCategoryType(input.type, input.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo da recorrência.");
+  input = { ...input, accountId: await resolveAccountId(uid, input.accountId) };
   const recurrence: Recurrence = {
     ...input,
     description: input.description.trim(),
@@ -150,6 +155,8 @@ export async function updateRecurrence(
     date: dateInMonth(getCurrentMonthKey(), next.dayOfMonth),
   });
   const store = getStore();
+  if (!isCategoryType(next.type, next.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo da recorrência.");
+  next = { ...next, accountId: await resolveAccountId(uid, next.accountId) };
   const current = (await store.listRecurrences(uid)).find(
     (r) => r.id === next.id,
   );
@@ -177,6 +184,7 @@ export async function updateRecurrence(
                 description: saved.description,
                 amountCents: saved.amountCents,
                 category: saved.category,
+                accountId: saved.accountId,
                 date: dateInMonth(occurrenceMonth(tx), saved.dayOfMonth),
               },
             }

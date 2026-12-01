@@ -6,6 +6,8 @@ import {
 import { assertValidTransaction } from "./store/sanitize";
 import { getStore, type WriteOp } from "./store";
 import { ensureRecurrences, skipRecurrenceMonth } from "./recurrences";
+import { isCategoryType } from "./categories";
+import { resolveAccountId } from "./financialAccounts";
 import {
   MAX_INSTALLMENTS,
   Transaction,
@@ -61,8 +63,11 @@ export async function createTransaction(
 ): Promise<Transaction> {
   assertValidTransaction(input);
   const store = getStore();
+  if (!isCategoryType(input.type, input.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo do lançamento.");
+  const accountId = await resolveAccountId(uid, input.accountId);
   const tx: Transaction = {
     ...input,
+    accountId,
     description: input.description.trim(),
     id: store.newId(uid),
   };
@@ -74,6 +79,7 @@ export interface InstallmentParams {
   description: string;
   totalCents: number;
   category: string;
+  accountId?: string;
   baseDate: string;
   count: number;
   startsNextMonth?: boolean;
@@ -111,6 +117,7 @@ export function buildInstallments(
       amountCents,
       type: "expense",
       category: params.category,
+      accountId: params.accountId,
       date,
       // Parcela com data passada já foi cobrada; futura ainda vai doer
       status: date <= today ? (params.firstStatus ?? "paid") : "pending",
@@ -144,6 +151,8 @@ export async function createInstallmentTransactions(
   });
 
   const store = getStore();
+  if (!isCategoryType("expense", params.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria de despesa.");
+  params = { ...params, accountId: await resolveAccountId(uid, params.accountId) };
   const ops: WriteOp[] = [];
 
   if (params.replaceSingleId) {
@@ -176,7 +185,14 @@ export async function updateTransactionFields(
   id: string,
   fields: TransactionFields,
 ): Promise<void> {
-  await getStore().commit(uid, [{ kind: "update", id, fields }]);
+  const store = getStore();
+  let current: Transaction | null = null;
+  if (fields.category || fields.status !== undefined) current = await store.get(uid, id);
+  if (fields.category && current) {
+    if (!isCategoryType(fields.type ?? current.type, fields.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo do lançamento.");
+  }
+  if (current && !current.accountId && (fields.category !== undefined || fields.status !== undefined)) fields = { ...fields, accountId: await resolveAccountId(uid) };
+  await store.commit(uid, [{ kind: "update", id, fields }]);
 }
 
 export async function updateTransaction(
@@ -185,12 +201,15 @@ export async function updateTransaction(
   input: TransactionInput,
 ): Promise<void> {
   assertValidTransaction(input);
+  if (!isCategoryType(input.type, input.category, await getStore().listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo do lançamento.");
+  const accountId = await resolveAccountId(uid, input.accountId);
   const { description, amountCents, type, category, date, status } = input;
   await updateTransactionFields(uid, id, {
     description: description.trim(),
     amountCents,
     type,
     category,
+    accountId,
     date,
     status,
   });
@@ -203,9 +222,11 @@ export async function updateInstallmentGroupCategory(
 ): Promise<void> {
   const store = getStore();
   const items = await store.listByField(uid, "installmentGroupId", groupId);
+  if (!isCategoryType("expense", category, await store.listCategories(uid))) throw new Error("Escolha uma categoria de despesa.");
+  const accountId = items.some((item) => !item.accountId) ? await resolveAccountId(uid) : undefined;
   await store.commit(
     uid,
-    items.map((t): WriteOp => ({ kind: "update", id: t.id, fields: { category } })),
+    items.map((t): WriteOp => ({ kind: "update", id: t.id, fields: { category, accountId: t.accountId ?? accountId } })),
   );
 }
 

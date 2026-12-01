@@ -1,5 +1,5 @@
 import { compact, toRecurrence, toSettings, toTransaction } from "./sanitize";
-import type { Recurrence, Transaction, UserSettings } from "../types";
+import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type FinancialAccount, type Recurrence, type Transaction, type UserSettings } from "../types";
 import type { DataStore } from "./types";
 
 const STORAGE_KEY = "papi-local-data-v1";
@@ -8,6 +8,10 @@ interface LocalData {
   transactions: Record<string, Transaction>;
   recurrences: Record<string, Recurrence>;
   settings: UserSettings;
+  categories: Record<string, CategoryOption>;
+  accounts: Record<string, FinancialAccount>;
+  accountTypes: Record<string, AccountTypeOption>;
+  accountTransfers: Record<string, AccountTransfer>;
 }
 
 function read(): LocalData {
@@ -15,6 +19,10 @@ function read(): LocalData {
     transactions: {},
     recurrences: {},
     settings: toSettings(null),
+    categories: {},
+    accounts: {},
+    accountTypes: {},
+    accountTransfers: {},
   };
   const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!raw) return empty;
@@ -23,6 +31,10 @@ function read(): LocalData {
       transactions?: Record<string, Record<string, unknown>>;
       recurrences?: Record<string, Record<string, unknown>>;
       settings?: Record<string, unknown>;
+      categories?: Record<string, CategoryOption>;
+      accounts?: Record<string, FinancialAccount>;
+      accountTypes?: Record<string, AccountTypeOption>;
+      accountTransfers?: Record<string, AccountTransfer>;
     };
     return {
       transactions: Object.fromEntries(
@@ -38,6 +50,10 @@ function read(): LocalData {
         ]),
       ),
       settings: toSettings(parsed.settings),
+      categories: parsed.categories ?? {},
+      accounts: parsed.accounts ?? {},
+      accountTypes: parsed.accountTypes ?? {},
+      accountTransfers: parsed.accountTransfers ?? {},
     };
   } catch {
     // Nunca sobrescreve em silêncio: preserva o conteúdo ilegível para resgate
@@ -117,6 +133,30 @@ export const localStore: DataStore = {
     data.settings = settings;
     write(data);
   },
+
+  listCategories: async () => {
+    const overrides = read().categories;
+    return [...CATEGORIES.map((c) => ({ ...c, ...overrides[c.id] })), ...Object.values(overrides).filter((c) => !CATEGORIES.some((b) => b.id === c.id))];
+  },
+  async saveCategory(_uid, category) {
+    const data = read(); data.categories[category.id] = category; write(data);
+  },
+  async deleteCategory(_uid, id) {
+    const data = read(); delete data.categories[id]; write(data);
+  },
+  listAccounts: async () => Object.values(read().accounts),
+  async saveAccount(_uid, account) {
+    const data = read();
+    if (account.isDefault) for (const saved of Object.values(data.accounts)) saved.isDefault = false;
+    data.accounts[account.id] = account;
+    write(data);
+  },
+  async deleteAccount(_uid, id) { const data = read(); delete data.accounts[id]; write(data); },
+  listAccountTypes: async () => Object.values(read().accountTypes),
+  async saveAccountType(_uid, type) { const data = read(); data.accountTypes[type.id] = type; write(data); },
+  async deleteAccountType(_uid, id) { const data = read(); delete data.accountTypes[id]; write(data); },
+  listAccountTransfers: async () => Object.values(read().accountTransfers),
+  async saveAccountTransfer(_uid, transfer) { const data = read(); data.accountTransfers[transfer.id] = transfer; write(data); },
 };
 
 export function clearLocalData(): void {

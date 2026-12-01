@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ChartColumn,
+  Wallet,
+  Tags,
   Eye,
   EyeOff,
   Home,
@@ -28,6 +30,8 @@ const NAV = [
   { href: "/lancamentos", label: "Lançamentos", icon: ListOrdered },
   { href: "/planejamento", label: "Planos", icon: Target },
   { href: "/analises", label: "Análises", icon: ChartColumn },
+  { href: "/categorias", label: "Categorias", icon: Tags },
+  { href: "/contas", label: "Contas", icon: Wallet },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {
@@ -161,8 +165,8 @@ export function AppShell({
         className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-navy bg-navy text-cream md:hidden dark:border-hair"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="mx-auto grid max-w-md grid-cols-5 items-end px-1">
-          {NAV.slice(0, 2).map((item) => (
+        <div className="mx-auto grid max-w-lg grid-cols-7 items-end px-1">
+          {NAV.slice(0, 3).map((item) => (
             <MobileTab key={item.href} {...item} active={isActive(pathname, item.href)} />
           ))}
           <button
@@ -173,7 +177,7 @@ export function AppShell({
             <PapiFace size={72} priority />
             Papi
           </button>
-          {NAV.slice(2).map((item) => (
+          {NAV.slice(3).map((item) => (
             <MobileTab key={item.href} {...item} active={isActive(pathname, item.href)} />
           ))}
         </div>

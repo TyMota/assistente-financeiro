@@ -18,6 +18,11 @@ service cloud.firestore {
         && data.category.size() > 0;
     }
 
+    function validAccountLink(userId, data) {
+      return data.accountId is string
+        && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(data.accountId));
+    }
+
     // Cada usuário autenticado acessa somente os próprios lançamentos em users/{uid}/transactions
     match /users/{userId}/transactions/{transactionId} {
       allow read, delete: if isOwner(userId);
@@ -33,7 +38,11 @@ service cloud.firestore {
         && validEntry(request.resource.data)
         && request.resource.data.date is string
         && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
-        && request.resource.data.status in ['paid', 'pending'];
+        && request.resource.data.status in ['paid', 'pending']
+        && (validAccountLink(userId, request.resource.data)
+          || (request.method == 'update'
+            && !resource.data.keys().hasAny(['accountId'])
+            && !request.resource.data.keys().hasAny(['accountId'])));
     }
 
     // Lançamentos que se repetem todo mês
@@ -57,15 +66,81 @@ service cloud.firestore {
         && request.resource.data.startMonth is string
         && request.resource.data.startMonth.matches('^\\d{4}-\\d{2}$')
         && request.resource.data.active is bool
-        && request.resource.data.skippedMonths is list;
+        && request.resource.data.skippedMonths is list
+        && (validAccountLink(userId, request.resource.data)
+          || (request.method == 'update'
+            && !resource.data.keys().hasAny(['accountId'])
+            && !request.resource.data.keys().hasAny(['accountId'])));
     }
 
     // Orçamentos do usuário
     match /users/{userId}/settings/main {
       allow read: if isOwner(userId);
       allow create, update: if isOwner(userId)
-        && request.resource.data.budgets is map
-        && request.resource.data.budgets.size() <= 50;
+        && (!request.resource.data.keys().hasAny(['budgets'])
+          || (request.resource.data.budgets is map && request.resource.data.budgets.size() <= 50))
+        && (!request.resource.data.keys().hasAny(['defaultAccountId'])
+          || request.resource.data.defaultAccountId == null
+          || request.resource.data.defaultAccountId is string);
+    }
+
+    match /users/{userId}/categories/{categoryId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && categoryId != 'investment'
+        && request.resource.data.keys().hasAll(['label', 'type', 'color', 'icon'])
+        && request.resource.data.label is string
+        && request.resource.data.label.size() >= 2
+        && request.resource.data.label.size() <= 40
+        && request.resource.data.type in ['income', 'expense']
+        && request.resource.data.color is string
+        && request.resource.data.icon is string;
+    }
+
+    match /users/{userId}/accounts/{accountId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['name', 'icon', 'initialBalanceCents', 'type', 'isDefault'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 50
+        && request.resource.data.icon is string
+        && request.resource.data.initialBalanceCents is int
+        && ((request.resource.data.type in ['checking', 'cash', 'other', 'investment']
+            && !exists(/databases/$(database)/documents/users/$(userId)/accountTypes/$(request.resource.data.type)))
+          || (exists(/databases/$(database)/documents/users/$(userId)/accountTypes/$(request.resource.data.type))
+            && get(/databases/$(database)/documents/users/$(userId)/accountTypes/$(request.resource.data.type)).data.isDeleted == false))
+        && request.resource.data.isDefault is bool;
+    }
+
+    match /users/{userId}/accountTypes/{typeId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['label', 'color', 'icon', 'isDeleted'])
+        && request.resource.data.label is string
+        && request.resource.data.label.size() >= 2
+        && request.resource.data.label.size() <= 40
+        && request.resource.data.color is string
+        && request.resource.data.icon is string
+        && request.resource.data.isDeleted is bool;
+    }
+
+    match /users/{userId}/accountTransfers/{transferId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['description', 'amountCents', 'fromAccountId', 'toAccountId', 'date', 'status'])
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 120
+        && request.resource.data.amountCents is int
+        && request.resource.data.amountCents > 0
+        && request.resource.data.fromAccountId is string
+        && request.resource.data.toAccountId is string
+        && (request.method == 'update' || request.resource.data.fromAccountId != request.resource.data.toAccountId)
+        && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(request.resource.data.fromAccountId))
+        && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(request.resource.data.toAccountId))
+        && request.resource.data.date is string
+        && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && request.resource.data.status in ['paid', 'pending'];
     }
 
     // Bloqueia qualquer outro acesso por padrão

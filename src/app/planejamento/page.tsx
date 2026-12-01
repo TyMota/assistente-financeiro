@@ -1,16 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pause, Pencil, Play, Plus, Repeat, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
 import { EmptyState, ErrorState, LoadingState } from "@/components/States";
 import { FormError, Meter, MoneyInput, SectionTitle, Segmented, Sheet } from "@/components/ui";
-import { useAppData, useSettings, useTransactions, useRecurrences } from "@/contexts/AppDataContext";
+import { useAccounts, useAppData, useSettings, useTransactions, useRecurrences } from "@/contexts/AppDataContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/contexts/ToastContext";
 import { getCategoryVisual } from "@/lib/categoryMeta";
-import { calculateBudgets, calculateMonthSummary, type BudgetStatus } from "@/lib/finance";
+import { calculateBudgets, calculateMonthSummary, isBudgetCategory, type BudgetStatus } from "@/lib/finance";
 import {
   centsToInputString,
   formatMonthLabel,
@@ -137,7 +137,7 @@ function BudgetsTab() {
       budgets,
       averages,
       list,
-      free: getCategoriesByType("expense").filter((c) => !(c.id in budgets)),
+      free: getCategoriesByType("expense").filter((c) => isBudgetCategory(c.id) && !(c.id in budgets)),
       totalLimit: list.reduce((a, b) => a + b.limitCents, 0),
       totalSpent: list.reduce((a, b) => a + b.spentCents, 0),
     };
@@ -247,9 +247,15 @@ function RecurrenceForm({ initial, onDone }: { initial?: Recurrence; onDone: () 
   const [description, setDescription] = useState(initial?.description ?? "");
   const [amount, setAmount] = useState(initial ? centsToInputString(initial.amountCents) : "");
   const [category, setCategory] = useState(initial?.category ?? "bills");
+  const { data: accounts } = useAccounts();
+  const [accountId, setAccountId] = useState(initial?.accountId ?? "");
   const [day, setDay] = useState(initial?.dayOfMonth ?? 5);
   const [confirming, setConfirming] = useState(false);
   const { saving, error, setError, save } = useSave(onDone);
+
+  useEffect(() => {
+    if (!accountId && accounts?.length) setAccountId(accounts.find((account) => account.isDefault)?.id ?? accounts[0].id);
+  }, [accountId, accounts]);
 
   function changeType(next: TransactionType) {
     setType(next);
@@ -266,7 +272,8 @@ function RecurrenceForm({ initial, onDone }: { initial?: Recurrence; onDone: () 
         if (!description.trim()) return setError("Como se chama essa conta?");
         if (!amountCents) return setError("Qual o valor?");
         if (!Number.isInteger(day) || day < 1 || day > 31) return setError("O dia vai de 1 a 31.");
-        const base = { description, amountCents, category, dayOfMonth: day };
+        if (!accounts?.some((account) => account.id === accountId)) return setError("Cadastre ou escolha uma conta para esta recorrência.");
+        const base = { description, amountCents, category, accountId, dayOfMonth: day };
         void save(
           () =>
             initial
@@ -298,6 +305,13 @@ function RecurrenceForm({ initial, onDone }: { initial?: Recurrence; onDone: () 
           onChange={(e) => setDescription(e.target.value)}
           placeholder={type === "expense" ? "Ex: aluguel, netflix" : "Ex: salário"}
         />
+      </div>
+      <div>
+        <label htmlFor="rec-account" className="mb-1.5 block text-sm font-bold">{type === "income" ? "Conta de destino" : "Conta de origem"}</label>
+        <select id="rec-account" className="field" required value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+          <option value="">Selecione uma conta</option>
+          {(accounts ?? []).map((account) => <option key={account.id} value={account.id}>{account.name}{account.isDefault ? " · Padrão" : ""}</option>)}
+        </select>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
         <div>
@@ -365,7 +379,7 @@ function RecurrencesTab() {
   if (loading || !data) return <LoadingState />;
 
   const total = (type: TransactionType) =>
-    data.filter((r) => r.active && r.type === type).reduce((a, r) => a + r.amountCents, 0);
+    data.filter((r) => r.active && r.type === type && isBudgetCategory(r.category)).reduce((a, r) => a + r.amountCents, 0);
 
   return (
     <div className="space-y-4">

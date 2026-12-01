@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDownLeft, ArrowUpRight, Clock } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { AccountBalanceSummary } from "@/components/AccountBalanceSummary";
 import { AuthGuard } from "@/components/AuthGuard";
 import { PapiStage } from "@/components/ChatPanel";
 import { MonthSelector } from "@/components/MonthSelector";
@@ -11,7 +12,7 @@ import { CHAOS_STICKER, Sticker } from "@/components/Papi";
 import { EmptyState, ErrorState, LoadingState } from "@/components/States";
 import { TransactionItem } from "@/components/TransactionItem";
 import { Meter, SectionTitle } from "@/components/ui";
-import { useAppData, useSettings, useTransactionActions, useTransactions } from "@/contexts/AppDataContext";
+import { useAccountTransfers, useAccounts, useAllTransactions, useAppData, useSettings, useTransactionActions, useTransactions } from "@/contexts/AppDataContext";
 import { getCategoryVisual } from "@/lib/categoryMeta";
 import {
   calculateBudgets,
@@ -140,6 +141,9 @@ function DashboardContent() {
   const [monthKey, setMonthKey] = useState(getCurrentMonthKey);
   // Três meses para trás: contas esquecidas continuam aparecendo
   const { data, loading, error, reload } = useTransactions(shiftMonthKey(monthKey, -3), monthKey);
+  const accounts = useAccounts();
+  const allTransactions = useAllTransactions();
+  const transfers = useAccountTransfers();
   const { data: settings } = useSettings();
   const { busyId, toggleStatus } = useTransactionActions();
   const [hello, setHello] = useState("");
@@ -182,6 +186,7 @@ function DashboardContent() {
             <ErrorState message={error ?? "Algo deu errado."} onRetry={reload} />
           ) : (
             <>
+                {accounts.data && allTransactions.data && transfers.data ? <AccountBalanceSummary accounts={accounts.data} transactions={allTransactions.data} transfers={transfers.data} /> : null}
                 <BalanceCard summary={view.summary} />
                 {view.allowance && view.month.length > 0 ? (
                   <AllowanceCard allowance={view.allowance} summary={view.summary} />
@@ -268,7 +273,8 @@ function DashboardContent() {
                       ) : (
                         <ul className="space-y-1">
                           {view.summary.expenseByCategory.slice(0, 6).map((cat) => {
-                            const Icon = getCategoryVisual(cat.categoryId).icon;
+                            const visual = getCategoryVisual(cat.categoryId);
+                            const Icon = visual.icon;
                             return (
                               <li key={cat.categoryId}>
                                 <Link
@@ -276,7 +282,7 @@ function DashboardContent() {
                                   className="-mx-2 block rounded-xl px-2 py-2 hover:bg-inset"
                                 >
                                   <span className="mb-1.5 flex items-center gap-2 text-sm">
-                                    <Icon className="h-4 w-4 shrink-0 text-ink-2" aria-hidden />
+                                    <Icon className="h-4 w-4 shrink-0 text-ink-2" style={{ color: visual.color }} aria-hidden />
                                     <span className="min-w-0 flex-1 truncate">{cat.label}</span>
                                     <strong className="tabular-nums">{money(cat.totalCents)}</strong>
                                     <span className="w-10 text-right text-xs tabular-nums text-ink-2">

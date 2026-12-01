@@ -12,8 +12,9 @@ import { TransactionItem } from "@/components/TransactionItem";
 import { Segmented } from "@/components/ui";
 import { useAppData, useTransactionActions, useTransactions } from "@/contexts/AppDataContext";
 import { downloadCsv } from "@/lib/exportCsv";
+import { isConventionalTransaction } from "@/lib/finance";
 import { formatDayLabel, getCurrentMonthKey, isValidMonthKey, normalizeText } from "@/lib/format";
-import { CATEGORIES, getCategoriesByType, Transaction, TransactionType } from "@/lib/types";
+import { getAllCategories, getCategoriesByType, Transaction, TransactionType } from "@/lib/types";
 
 const STATUS_FILTERS = [
   { value: "all", label: "Tudo" },
@@ -72,6 +73,7 @@ function TransactionsContent() {
     let income = 0;
     let expense = 0;
     for (const tx of filtered) {
+      if (!isConventionalTransaction(tx)) continue;
       if (tx.type === "income") income += tx.amountCents;
       else expense += tx.amountCents;
     }
@@ -80,7 +82,7 @@ function TransactionsContent() {
 
   const hasFilters = type !== "all" || status !== "all" || category !== "all" || search !== "";
   const categoryOptions =
-    type === "all" ? CATEGORIES : getCategoriesByType(type as TransactionType);
+    type === "all" ? getAllCategories() : getCategoriesByType(type as TransactionType);
 
   return (
     <AppShell title="Lançamentos">
@@ -202,7 +204,7 @@ function TransactionsContent() {
 
             {groupByDay(filtered).map(([day, items]) => {
               const net = items.reduce(
-                (acc, t) => acc + (t.type === "income" ? t.amountCents : -t.amountCents),
+                (acc, t) => acc + (isConventionalTransaction(t) ? (t.type === "income" ? t.amountCents : -t.amountCents) : 0),
                 0,
               );
               return (

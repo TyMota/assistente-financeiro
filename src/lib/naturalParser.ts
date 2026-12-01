@@ -8,7 +8,7 @@ import {
   shiftDays,
 } from "./format";
 import {
-  CATEGORIES,
+  getAllCategories,
   MAX_INSTALLMENTS,
   TransactionInput,
   TransactionStatus,
@@ -187,7 +187,8 @@ export function findCategoryByName(
   type?: TransactionType,
 ): string | null {
   const normalized = normalizeText(rawText);
-  const pool = type ? CATEGORIES.filter((c) => c.type === type) : CATEGORIES;
+  const allCategories = getAllCategories();
+  const pool = type ? allCategories.filter((c) => c.type === type) : allCategories;
 
   for (const cat of pool) {
     if (normalized.includes(normalizeText(cat.label))) return cat.id;
@@ -491,7 +492,12 @@ export function parseNaturalTransaction(
 
   // Sem valor e data: "presente 99" não é corrida de 99
   const remaining = normalizeText(cursor.text);
-  const { category, matchedKeyword } = detectCategory(remaining, type);
+  const detected = detectCategory(remaining, type);
+  const namedCategory = getAllCategories().find((candidate) =>
+    candidate.type === type && normalizeText(remaining).includes(normalizeText(candidate.label)),
+  );
+  const category = namedCategory?.id ?? detected.category;
+  const matchedKeyword = namedCategory?.label ?? detected.matchedKeyword;
   const description =
     buildDescription(cursor.text) ||
     (matchedKeyword

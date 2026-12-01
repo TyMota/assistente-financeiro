@@ -5,6 +5,9 @@ import {
   calculateBudgets,
   calculateChaos,
   calculateDailyAllowance,
+  calculateAccountBalance,
+  calculateAvailableBalance,
+  calculateNetWorth,
   calculateMonthSummary,
   findOverdueBefore,
 } from "../finance";
@@ -45,6 +48,43 @@ describe("resumo do mês", () => {
       tx({ amountCents: 2500 }),
     ]);
     expect(over.expenseRatioPercent).toBe(250);
+  });
+});
+
+describe("saldo de contas", () => {
+  it("soma saldo inicial e movimentações pagas da conta, ignorando pendências e investimentos", () => {
+    const account = { id: "bank", initialBalanceCents: 25_000 };
+    const items = [
+      tx({ type: "income", category: "salary", accountId: "bank", amountCents: 15_000 }),
+      tx({ type: "expense", accountId: "bank", amountCents: 4_000 }),
+      tx({ type: "income", accountId: "bank", status: "pending", amountCents: 50_000 }),
+      tx({ type: "expense", category: "investment", accountId: "bank", amountCents: 7_000 }),
+      tx({ type: "expense", accountId: "cash", amountCents: 2_000 }),
+    ];
+    expect(calculateAccountBalance(account, items)).toBe(36_000);
+  });
+  it("separa dinheiro disponível de patrimônio e registra transferências sem criar receita/despesa", () => {
+    const accounts = [
+      { id: "checking", type: "checking", initialBalanceCents: 100_000, name: "Banco", icon: "Landmark", isDefault: true },
+      { id: "investment-account", type: "investment", initialBalanceCents: 50_000, name: "Aplicações", icon: "TrendingUp", isDefault: false },
+    ];
+    const items = [
+      tx({ type: "income", category: "salary", accountId: "checking", amountCents: 20_000 }),
+      tx({ type: "expense", category: "food", accountId: "investment-account", amountCents: 5_000 }),
+      tx({ type: "expense", category: "investment", accountId: "investment-account", amountCents: 80_000 }),
+    ];
+    const transfers = [{ id: "move-1", description: "Aplicação", amountCents: 10_000, fromAccountId: "checking", toAccountId: "investment-account", date: "2026-12-05", status: "paid" as const }];
+    expect(calculateAvailableBalance(accounts, items, transfers)).toBe(110_000);
+    expect(calculateNetWorth(accounts, items, transfers)).toBe(165_000);
+  });
+});
+
+describe("categoria especial de investimento", () => {
+  it("ignora investimento nos totais convencionais sem eliminar o lançamento", () => {
+    const special = tx({ category: "investment", amountCents: 90_000 });
+    const summary = calculateMonthSummary([...MONTH, special]);
+    expect(summary.totalExpenseCents).toBe(220_000);
+    expect(summary.expenseByCategory.some((item) => item.categoryId === "investment")).toBe(false);
   });
 });
 

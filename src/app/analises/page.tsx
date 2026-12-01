@@ -4,18 +4,20 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Equal } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { AccountBalanceSummary } from "@/components/AccountBalanceSummary";
 import { AuthGuard } from "@/components/AuthGuard";
 import { IncomeExpenseChart, PaceChart } from "@/components/charts";
 import { MonthSelector } from "@/components/MonthSelector";
 import { EmptyState, ErrorState, LoadingState } from "@/components/States";
 import { SectionTitle } from "@/components/ui";
-import { useAppData, useTransactions } from "@/contexts/AppDataContext";
+import { useAccountTransfers, useAccounts, useAllTransactions, useAppData, useTransactions } from "@/contexts/AppDataContext";
 import { getCategoryVisual } from "@/lib/categoryMeta";
 import {
   buildCumulativeExpenses,
   buildMonthlySeries,
   calculateMonthSummary,
   compareCategories,
+  isConventionalTransaction,
 } from "@/lib/finance";
 import { daysInMonth, formatMonthShort, getCurrentMonthKey, shiftMonthKey } from "@/lib/format";
 
@@ -45,6 +47,9 @@ function AnalyticsContent() {
   const [monthKey, setMonthKey] = useState(getCurrentMonthKey);
   const from = shiftMonthKey(monthKey, -(MONTHS - 1));
   const { data, loading, error, reload } = useTransactions(from, monthKey);
+  const accounts = useAccounts();
+  const allTransactions = useAllTransactions();
+  const transfers = useAccountTransfers();
 
   const view = useMemo(() => {
     if (!data) return null;
@@ -76,7 +81,7 @@ function AnalyticsContent() {
           : null,
       changes: compareCategories(summary, calculateMonthSummary(previous)).slice(0, 8),
       top: current
-        .filter((t) => t.type === "expense")
+        .filter((t) => isConventionalTransaction(t) && t.type === "expense")
         .sort((a, b) => b.amountCents - a.amountCents)
         .slice(0, 5),
       previousKey,
@@ -111,6 +116,7 @@ function AnalyticsContent() {
         />
       ) : (
         <div className="space-y-5">
+          {accounts.data && allTransactions.data && transfers.data ? <AccountBalanceSummary accounts={accounts.data} transactions={allTransactions.data} transfers={transfers.data} /> : null}
           <dl className="grid gap-4 sm:grid-cols-3">
             {[
               {
@@ -178,10 +184,11 @@ function AnalyticsContent() {
               ) : (
                 <ul className="divide-y-2 divide-hair">
                   {view.changes.map((c) => {
-                    const Icon = getCategoryVisual(c.categoryId).icon;
+                    const visual = getCategoryVisual(c.categoryId);
+                    const Icon = visual.icon;
                     return (
                       <li key={c.categoryId} className="flex items-center gap-3 py-2.5 text-sm">
-                        <Icon className="h-4 w-4 shrink-0 text-ink-2" aria-hidden />
+                        <Icon className="h-4 w-4 shrink-0 text-ink-2" style={{ color: visual.color }} aria-hidden />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate">{c.label}</span>
                           <span className="text-xs tabular-nums text-ink-2">

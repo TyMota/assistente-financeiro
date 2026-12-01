@@ -4,6 +4,7 @@ import {
   calculateMonthSummary,
   findDueSoon,
   findOverdueBefore,
+  isConventionalTransaction,
   sum,
 } from "./finance";
 import {
@@ -197,7 +198,7 @@ function track(tx: Transaction): TrackedTransaction {
 
 /** Avisos de teto para as categorias tocadas. */
 async function budgetAlerts(uid: string, txs: Transaction[]): Promise<string[]> {
-  const expenses = txs.filter((t) => t.type === "expense");
+  const expenses = txs.filter((t) => isConventionalTransaction(t) && t.type === "expense");
   if (expenses.length === 0) return [];
   const { budgets } = await getSettings(uid);
   const touched = new Set(
@@ -498,7 +499,7 @@ async function answerQuestion(uid: string, norm: string): Promise<string | null>
   }
 
   if (/vence|vencer|a pagar|pendente|atrasad|contas|boletos/.test(norm)) {
-    const overdue = all.filter((t) => t.type === "expense" && t.status === "pending" && t.date < today);
+    const overdue = all.filter((t) => isConventionalTransaction(t) && t.type === "expense" && t.status === "pending" && t.date < today);
     const soon = findDueSoon(all, /semana/.test(norm) ? 7 : 15);
     if (overdue.length + soon.length === 0) {
       return "Nada atrasado e nada vencendo nos próximos dias. Desconfie.";

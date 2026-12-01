@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAccounts, useAppData } from "@/contexts/AppDataContext";
 import { ArrowDownLeft, ArrowUpRight, Check, Clock, Trash2 } from "lucide-react";
 import { FormError, MoneyInput, Segmented } from "@/components/ui";
 import { getCategoryVisual } from "@/lib/categoryMeta";
@@ -42,8 +43,11 @@ export function TransactionForm({
   onDelete,
   submitLabel,
 }: TransactionFormProps) {
+  useAppData();
   const today = getTodayDateString();
   const isEdit = Boolean(initialData);
+  const { data: loadedAccounts } = useAccounts();
+  const accounts = useMemo(() => loadedAccounts ?? [], [loadedAccounts]);
 
   const [type, setType] = useState<TransactionType>(initialData?.type ?? "expense");
   const [description, setDescription] = useState(initialData?.description ?? "");
@@ -51,6 +55,7 @@ export function TransactionForm({
     initialData ? centsToInputString(initialData.amountCents) : "",
   );
   const [category, setCategory] = useState(initialData?.category ?? "food");
+  const [accountId, setAccountId] = useState(initialData?.accountId ?? "");
   // Enquanto a pessoa não escolhe, a categoria acompanha a descrição
   const [categoryTouched, setCategoryTouched] = useState(isEdit);
   const [date, setDate] = useState(initialData?.date ?? today);
@@ -66,6 +71,10 @@ export function TransactionForm({
 
   const categories = getCategoriesByType(type);
   const amountCents = parseCurrencyToCents(amountText);
+
+  useEffect(() => {
+    if (!accountId && accounts.length) setAccountId(accounts.find((account) => account.isDefault)?.id ?? accounts[0].id);
+  }, [accountId, accounts]);
 
   function changeType(next: TransactionType) {
     setType(next);
@@ -99,6 +108,10 @@ export function TransactionForm({
       setError("Com o quê foi? Diga, que eu não adivinho.");
       return;
     }
+    if (!accounts.some((account) => account.id === accountId)) {
+      setError("Escolha uma conta válida para esta movimentação.");
+      return;
+    }
     if (!isValidDateString(date)) {
       setError("Essa data não existe, nem aqui nem em lugar nenhum.");
       return;
@@ -114,7 +127,7 @@ export function TransactionForm({
     setSubmitting(true);
     try {
       await onSubmit(
-        { description: description.trim(), amountCents, type, category, date, status },
+        { description: description.trim(), amountCents, type, category, accountId, date, status },
         planKind === "installments"
           ? { kind: "installments", count, startsNextMonth }
           : { kind: planKind },
@@ -199,13 +212,22 @@ export function TransactionForm({
                     : "border-hair bg-surface hover:border-line"
                 }`}
               >
-                <Icon className="h-4.5 w-4.5 shrink-0" aria-hidden />
+                <Icon className="h-4.5 w-4.5 shrink-0" aria-hidden style={{ color: c.color }} />
                 <span className="min-w-0 leading-tight">{c.label}</span>
               </button>
             );
           })}
         </div>
       </fieldset>
+
+      <div>
+        <label htmlFor="tx-account" className="mb-1.5 block text-sm font-bold">{type === "income" ? "Conta de destino" : "Conta de origem"}</label>
+        <select id="tx-account" className="field" required value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+          <option value="">Selecione uma conta</option>
+          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.isDefault ? " · Padrão" : ""}</option>)}
+        </select>
+        {accounts.length === 0 ? <p className="mt-1 text-xs text-bad">Cadastre uma conta antes de criar movimentações.</p> : null}
+      </div>
 
       <div>
         <label htmlFor="tx-date" className="mb-1.5 block text-sm font-bold">

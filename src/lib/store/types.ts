@@ -1,5 +1,9 @@
 import type {
   Recurrence,
+  CategoryOption,
+  FinancialAccount,
+  AccountTypeOption,
+  AccountTransfer,
   Transaction,
   TransactionFields,
   UserSettings,
@@ -33,4 +37,15 @@ export interface DataStore {
 
   getSettings(uid: string): Promise<UserSettings>;
   saveSettings(uid: string, settings: UserSettings): Promise<void>;
+  listCategories(uid: string): Promise<CategoryOption[]>;
+  saveCategory(uid: string, category: CategoryOption): Promise<void>;
+  deleteCategory(uid: string, id: string): Promise<void>;
+  listAccounts(uid: string): Promise<FinancialAccount[]>;
+  saveAccount(uid: string, account: FinancialAccount): Promise<void>;
+  deleteAccount(uid: string, id: string): Promise<void>;
+  listAccountTypes(uid: string): Promise<AccountTypeOption[]>;
+  saveAccountType(uid: string, type: AccountTypeOption): Promise<void>;
+  deleteAccountType(uid: string, id: string): Promise<void>;
+  listAccountTransfers(uid: string): Promise<AccountTransfer[]>;
+  saveAccountTransfer(uid: string, transfer: AccountTransfer): Promise<void>;
 }

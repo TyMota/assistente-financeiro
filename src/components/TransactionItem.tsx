@@ -38,7 +38,8 @@ export function TransactionItem({
           ? "A receber"
           : "A pagar";
 
-  const Icon = getCategoryVisual(tx.category).icon;
+  const visual = getCategoryVisual(tx.category);
+  const Icon = visual.icon;
 
   return (
     <div className="flex items-center gap-0.5 pr-1 sm:gap-1 sm:pr-2">
@@ -47,6 +48,7 @@ export function TransactionItem({
         className="flex min-h-[68px] min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 sm:gap-3 sm:px-3 transition-colors hover:bg-inset"
       >
         <span
+          style={visual.color ? { color: visual.color, backgroundColor: `${visual.color}20` } : undefined}
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-11 sm:w-11 ${
             isIncome ? "bg-good-soft text-good" : "bg-inset text-ink"
           }`}

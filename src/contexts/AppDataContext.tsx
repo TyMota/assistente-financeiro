@@ -22,8 +22,14 @@ import {
   type DeleteScope,
 } from "@/lib/transactions";
 import { listRecurrences } from "@/lib/recurrences";
-import type { Recurrence, Transaction, UserSettings } from "@/lib/types";
+import type { AccountTransfer, Recurrence, Transaction, UserSettings } from "@/lib/types";
 import { paidLine } from "@/lib/papiVoice";
+import { listCategories } from "@/lib/categories";
+import { setCategoryRegistry } from "@/lib/types";
+import { setAccountTypeRegistry, type AccountTypeOption, type FinancialAccount } from "@/lib/types";
+import { listAccounts, listAccountTransfers } from "@/lib/financialAccounts";
+import { listAllTransactions } from "@/lib/transactions";
+import { listAccountTypes } from "@/lib/accountTypes";
 
 interface AppDataValue {
   /** Muda a cada gravação: quem lê dados recarrega */
@@ -39,7 +45,9 @@ const AppDataContext = createContext<AppDataValue | null>(null);
 const HIDE_KEY = "papi-hide-values";
 
 export function AppDataProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const [version, setVersion] = useState(0);
+  const [, setCategoriesVersion] = useState(0);
   const [hideValues, setHideValues] = useState(false);
 
   useEffect(() => {
@@ -49,6 +57,15 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
       // Sem armazenamento: só não lembra a preferência
     }
   }, []);
+
+  useEffect(() => {
+    let stale = false;
+    if (!user) { setCategoryRegistry(null); setAccountTypeRegistry(null); return; }
+    void Promise.all([listCategories(user.uid), listAccountTypes(user.uid)]).then(([categories, types]) => {
+      if (!stale) { setCategoryRegistry(categories); setAccountTypeRegistry(types); setCategoriesVersion((v) => v + 1); }
+    }).catch((error) => console.error("[papi] categorias e tipos de conta", error));
+    return () => { stale = true; };
+  }, [user, version]);
 
   const notifyChange = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -157,6 +174,22 @@ export function useSettings(): LoadState<UserSettings> {
 
 export function useRecurrences(): LoadState<Recurrence[]> {
   return useLoad("recurrences", listRecurrences, "Não consegui carregar o que repete todo mês.");
+}
+
+export function useAccounts(): LoadState<FinancialAccount[]> {
+  return useLoad("accounts", listAccounts, "Não consegui carregar suas contas.");
+}
+
+export function useAccountTypes(): LoadState<AccountTypeOption[]> {
+  return useLoad("account-types", listAccountTypes, "Não consegui carregar os tipos de conta.");
+}
+
+export function useAccountTransfers(): LoadState<AccountTransfer[]> {
+  return useLoad("account-transfers", listAccountTransfers, "Não consegui carregar suas transferências.");
+}
+
+export function useAllTransactions(): LoadState<Transaction[]> {
+  return useLoad("all-transactions", listAllTransactions, "Não consegui carregar suas movimentações.");
 }
 
 /** Ações de um lançamento na lista, com aviso e "desfazer". */

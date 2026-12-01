@@ -4,7 +4,47 @@ import {
   listMonthKeys,
   shiftDays,
 } from "./format";
-import { getCategoryLabel, Transaction } from "./types";
+import { getCategoryLabel, INVESTMENT_ACCOUNT_TYPE_ID, INVESTMENT_CATEGORY_ID, AccountTransfer, FinancialAccount, Transaction } from "./types";
+
+/** Investimento é registrado, mas não compõe fluxo convencional nem saldo de conta. */
+export function isInvestmentTransaction(transaction: Pick<Transaction, "category">): boolean {
+  return transaction.category === INVESTMENT_CATEGORY_ID;
+}
+
+export function isConventionalTransaction(transaction: Pick<Transaction, "category">): boolean {
+  return !isInvestmentTransaction(transaction);
+}
+
+export function isBudgetCategory(categoryId: string): boolean {
+  return categoryId !== INVESTMENT_CATEGORY_ID;
+}
+
+/** Saldo atual: inicial mais transações liquidadas vinculadas à conta. */
+export function calculateAccountBalance(account: Pick<FinancialAccount, "id" | "initialBalanceCents">, transactions: readonly Transaction[], transfers: readonly AccountTransfer[] = []): number {
+  const transactionBalance = transactions.reduce((balance, tx) => {
+    if (tx.accountId !== account.id || tx.status !== "paid" || isInvestmentTransaction(tx)) return balance;
+    return balance + (tx.type === "income" ? tx.amountCents : -tx.amountCents);
+  }, account.initialBalanceCents);
+  return transfers.reduce((balance, transfer) => {
+    if (transfer.status !== "paid") return balance;
+    if (transfer.fromAccountId === account.id && transfer.toAccountId === account.id) return balance;
+    if (transfer.fromAccountId === account.id) return balance - transfer.amountCents;
+    if (transfer.toAccountId === account.id) return balance + transfer.amountCents;
+    return balance;
+  }, transactionBalance);
+}
+
+export function isInvestmentAccount(account: Pick<FinancialAccount, "type">): boolean {
+  return account.type === INVESTMENT_ACCOUNT_TYPE_ID;
+}
+
+export function calculateAvailableBalance(accounts: readonly FinancialAccount[], transactions: readonly Transaction[], transfers: readonly AccountTransfer[] = []): number {
+  return accounts.filter((account) => !isInvestmentAccount(account)).reduce((sum, account) => sum + calculateAccountBalance(account, transactions, transfers), 0);
+}
+
+export function calculateNetWorth(accounts: readonly FinancialAccount[], transactions: readonly Transaction[], transfers: readonly AccountTransfer[] = []): number {
+  return accounts.reduce((sum, account) => sum + calculateAccountBalance(account, transactions, transfers), 0);
+}
 
 export interface CategorySummary {
   categoryId: string;
@@ -43,6 +83,7 @@ export function calculateMonthSummary(transactions: Transaction[]): MonthSummary
   const pendingExpenses: Transaction[] = [];
 
   for (const tx of transactions) {
+    if (!isConventionalTransaction(tx)) continue;
     if (tx.type === "income") {
       if (tx.status === "paid") paidIncomeCents += tx.amountCents;
       else pendingIncomeCents += tx.amountCents;
@@ -100,6 +141,7 @@ export function findOverdueBefore(
   return transactions
     .filter(
       (t) =>
+        isConventionalTransaction(t) &&
         t.type === "expense" &&
         t.status === "pending" &&
         t.date < `${monthKey}-01`,
@@ -157,7 +199,7 @@ export function calculateBudgets(
   summary: MonthSummary,
   budgets: Record<string, number>,
 ): BudgetStatus[] {
-  return Object.entries(budgets)
+  return Object.entries(budgets).filter(([categoryId]) => isBudgetCategory(categoryId))
     .map(([categoryId, limitCents]): BudgetStatus => {
       const spentCents =
         summary.expenseByCategory.find((c) => c.categoryId === categoryId)
@@ -267,6 +309,7 @@ export function buildMonthlySeries(
     ]),
   );
   for (const tx of transactions) {
+    if (isInvestmentTransaction(tx)) continue;
     const point = points.get(tx.date.slice(0, 7));
     if (!point) continue;
     if (tx.type === "income") point.incomeCents += tx.amountCents;
@@ -294,7 +337,7 @@ export function buildCumulativeExpenses(
         : total;
   const perDay = new Array<number>(total).fill(0);
   for (const tx of transactions) {
-    if (tx.type === "expense" && tx.date.startsWith(monthKey)) {
+    if (!isInvestmentTransaction(tx) && tx.type === "expense" && tx.date.startsWith(monthKey)) {
       perDay[Number(tx.date.slice(8)) - 1] += tx.amountCents;
     }
   }
@@ -346,6 +389,7 @@ export function findDueSoon(
   return transactions
     .filter(
       (t) =>
+        isConventionalTransaction(t) &&
         t.type === "expense" &&
         t.status === "pending" &&
         t.date >= today &&
@@ -355,5 +399,5 @@ export function findDueSoon(
 }
 
 export function sum(transactions: Transaction[]): number {
-  return transactions.reduce((acc, t) => acc + t.amountCents, 0);
+  return transactions.reduce((acc, t) => acc + (isConventionalTransaction(t) ? t.amountCents : 0), 0);
 }

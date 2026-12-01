@@ -1,12 +1,56 @@
 export type TransactionType = "income" | "expense";
 
 export type TransactionStatus = "paid" | "pending";
+export type FinancialAccountType = string;
+export interface AccountTypeOption {
+  id: FinancialAccountType;
+  label: string;
+  color: string;
+  icon: string;
+  isDeleted?: boolean;
+}
+export interface FinancialAccount {
+  id: string;
+  name: string;
+  icon: string;
+  initialBalanceCents: number;
+  type: FinancialAccountType;
+  isDefault: boolean;
+}
+export interface AccountTransfer {
+  id: string;
+  description: string;
+  amountCents: number;
+  fromAccountId: string;
+  toAccountId: string;
+  date: string;
+  status: TransactionStatus;
+  fromAccountName?: string;
+  toAccountName?: string;
+}
+export const FINANCIAL_ACCOUNT_TYPES: ReadonlyArray<AccountTypeOption> = [
+  { id: "checking", label: "Conta corrente", color: "#2563eb", icon: "Landmark" },
+  { id: "cash", label: "Carteira", color: "#059669", icon: "Wallet" },
+  { id: "other", label: "Outros", color: "#64748b", icon: "CircleDollarSign" },
+  { id: "investment", label: "Investimento", color: "#7c3aed", icon: "TrendingUp" },
+];
+let accountTypeRegistry: AccountTypeOption[] | null = null;
+export function setAccountTypeRegistry(types: AccountTypeOption[] | null) { accountTypeRegistry = types; }
+export function getAccountTypeOptions(): AccountTypeOption[] { return accountTypeRegistry ?? [...FINANCIAL_ACCOUNT_TYPES]; }
+export const INVESTMENT_ACCOUNT_TYPE_ID = "investment";
+export const INVESTMENT_CATEGORY_ID = "investment";
 
 export interface CategoryOption {
   id: string;
   label: string;
   type: TransactionType;
+  color?: string;
+  icon?: string;
 }
+
+let categoryRegistry: CategoryOption[] | null = null;
+export function setCategoryRegistry(categories: CategoryOption[] | null) { categoryRegistry = categories; }
+export function getAllCategories(): CategoryOption[] { return categoryRegistry ?? [...CATEGORIES]; }
 
 export const CATEGORIES: readonly CategoryOption[] = [
   // Receitas
@@ -24,14 +68,15 @@ export const CATEGORIES: readonly CategoryOption[] = [
   { id: "leisure", label: "Lazer", type: "expense" },
   { id: "education", label: "Educação", type: "expense" },
   { id: "other_expense", label: "Outras despesas", type: "expense" },
+  { id: INVESTMENT_CATEGORY_ID, label: "Investimento", type: "expense" },
 ] as const;
 
 export function getCategoriesByType(type: TransactionType): CategoryOption[] {
-  return CATEGORIES.filter((c) => c.type === type);
+  return getAllCategories().filter((c) => c.type === type);
 }
 
 export function getCategoryLabel(categoryId: string): string {
-  return CATEGORIES.find((c) => c.id === categoryId)?.label ?? categoryId;
+  return getAllCategories().find((c) => c.id === categoryId)?.label ?? categoryId;
 }
 
 export interface Transaction {
@@ -41,6 +86,8 @@ export interface Transaction {
   amountCents: number;
   type: TransactionType;
   category: string;
+  /** Ausente nos registros legados; novas movimentações sempre exigem conta. */
+  accountId?: string;
   /** Data no formato ISO YYYY-MM-DD */
   date: string;
   status: TransactionStatus;
@@ -59,7 +106,7 @@ export type TransactionInput = Omit<Transaction, "id">;
 export type TransactionFields = Partial<
   Pick<
     Transaction,
-    "description" | "amountCents" | "type" | "category" | "date" | "status"
+    "description" | "amountCents" | "type" | "category" | "date" | "status" | "accountId"
   >
 >;
 
@@ -70,6 +117,7 @@ export interface Recurrence {
   amountCents: number;
   type: TransactionType;
   category: string;
+  accountId?: string;
   /** 1 a 31; meses curtos usam o último dia */
   dayOfMonth: number;
   /** Primeiro mês (YYYY-MM) em que vale */

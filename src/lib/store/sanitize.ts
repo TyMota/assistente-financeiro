@@ -23,6 +23,7 @@ export function toTransaction(id: string, data: Raw): Transaction {
   if (typeof data.totalPurchaseCents === "number")
     tx.totalPurchaseCents = data.totalPurchaseCents;
   if (typeof data.recurrenceId === "string") tx.recurrenceId = data.recurrenceId;
+  if (typeof data.accountId === "string") tx.accountId = data.accountId;
   return tx;
 }
 
@@ -34,6 +35,7 @@ export function toRecurrence(id: string, data: Raw): Recurrence {
     amountCents: Number(data.amountCents ?? 0),
     type: data.type === "income" ? "income" : "expense",
     category: String(data.category ?? "other_expense"),
+    ...(typeof data.accountId === "string" ? { accountId: data.accountId } : {}),
     dayOfMonth: Math.min(31, Math.max(1, Number(data.dayOfMonth ?? 1))),
     // Sem mês válido a recorrência nunca dispara
     startMonth: isValidMonthKey(startMonth) ? startMonth : "9999-12",

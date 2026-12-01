@@ -1,5 +1,6 @@
 import { getStore } from "./store";
 import type { UserSettings } from "./types";
+import { INVESTMENT_CATEGORY_ID } from "./types";
 
 export async function getSettings(uid: string): Promise<UserSettings> {
   return getStore().getSettings(uid);
@@ -11,6 +12,7 @@ export async function setBudget(
   category: string,
   cents: number | null,
 ): Promise<UserSettings> {
+  if (category === INVESTMENT_CATEGORY_ID && cents !== null) throw new Error("A categoria Investimento não usa tetos de despesas convencionais.");
   const store = getStore();
   const current = await store.getSettings(uid);
   const budgets = { ...current.budgets };
