@@ -157,6 +157,8 @@ export const localStore: DataStore = {
   async deleteAccountType(_uid, id) { const data = read(); delete data.accountTypes[id]; write(data); },
   listAccountTransfers: async () => Object.values(read().accountTransfers),
   async saveAccountTransfer(_uid, transfer) { const data = read(); data.accountTransfers[transfer.id] = transfer; write(data); },
+  async saveAccountTransferAtomically(_uid, transfer) { const data = read(); data.accountTransfers[transfer.id] = transfer; write(data); },
+  async deleteAccountTransfer(_uid, id) { const data = read(); delete data.accountTransfers[id]; write(data); },
 };
 
 export function clearLocalData(): void {

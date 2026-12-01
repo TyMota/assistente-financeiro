@@ -3,14 +3,14 @@
 import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download, Search } from "lucide-react";
+import { ArrowLeftRight, Download, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
 import { MonthSelector } from "@/components/MonthSelector";
 import { EmptyState, ErrorState, FullScreenLoading, LoadingState } from "@/components/States";
 import { TransactionItem } from "@/components/TransactionItem";
 import { Segmented } from "@/components/ui";
-import { useAppData, useTransactionActions, useTransactions } from "@/contexts/AppDataContext";
+import { useAccountTransfers, useAppData, useTransactionActions, useTransactions } from "@/contexts/AppDataContext";
 import { downloadCsv } from "@/lib/exportCsv";
 import { isConventionalTransaction } from "@/lib/finance";
 import { formatDayLabel, getCurrentMonthKey, isValidMonthKey, normalizeText } from "@/lib/format";
@@ -56,6 +56,9 @@ function TransactionsContent() {
   }
 
   const { data, loading, error, reload } = useTransactions(monthKey, monthKey);
+  const transferState = useAccountTransfers();
+  const { data: allTransfers } = transferState;
+  const visibleTransfers = (allTransfers ?? []).filter((transfer) => (type === "all" || type === "transfer") && transfer.date.startsWith(monthKey) && (status === "all" || transfer.status === status) && (!search.trim() || normalizeText(`${transfer.description} ${transfer.fromAccountName ?? ""} ${transfer.toAccountName ?? ""}`).includes(normalizeText(search.trim()))));
   const { busyId, toggleStatus } = useTransactionActions();
 
   const filtered = useMemo(() => {
@@ -81,8 +84,11 @@ function TransactionsContent() {
   }, [filtered]);
 
   const hasFilters = type !== "all" || status !== "all" || category !== "all" || search !== "";
+  const noResults = type === "transfer"
+    ? visibleTransfers.length === 0
+    : filtered.length === 0 && (type !== "all" || category !== "all" || visibleTransfers.length === 0);
   const categoryOptions =
-    type === "all" ? getAllCategories() : getCategoriesByType(type as TransactionType);
+    type === "all" ? getAllCategories() : type === "transfer" ? [] : getCategoriesByType(type as TransactionType);
 
   return (
     <AppShell title="Lançamentos">
@@ -108,6 +114,7 @@ function TransactionsContent() {
             { value: "all", label: "Todos" },
             { value: "income", label: "Entradas" },
             { value: "expense", label: "Saídas" },
+            { value: "transfer", label: "Transferências" },
           ]}
         />
 
@@ -127,6 +134,7 @@ function TransactionsContent() {
           <select
             aria-label="Categoria"
             value={category}
+            disabled={type === "transfer"}
             onChange={(e) => setParam({ category: e.target.value })}
             className="field"
           >
@@ -153,11 +161,11 @@ function TransactionsContent() {
           ))}
         </div>
 
-        {loading ? (
+        {loading || transferState.loading ? (
           <LoadingState />
-        ) : error ? (
-          <ErrorState message={error} onRetry={reload} />
-        ) : filtered.length === 0 ? (
+        ) : error || transferState.error ? (
+          <ErrorState message={error ?? transferState.error ?? "Não consegui carregar as movimentações."} onRetry={() => { reload(); transferState.reload(); }} />
+        ) : noResults ? (
           hasFilters && data && data.length > 0 ? (
             <EmptyState
               sticker="furacao"
@@ -189,7 +197,7 @@ function TransactionsContent() {
           )
         ) : (
           <>
-            <dl className="card grid grid-cols-3 divide-x-2 divide-hair text-center">
+            {type !== "transfer" ? <dl className="card grid grid-cols-3 divide-x-2 divide-hair text-center">
               {[
                 ["Entradas", totals.income],
                 ["Saídas", totals.expense],
@@ -200,7 +208,7 @@ function TransactionsContent() {
                   <dd className="break-words text-xs font-bold tabular-nums sm:text-sm">{money(Number(value))}</dd>
                 </div>
               ))}
-            </dl>
+            </dl> : null}
 
             {groupByDay(filtered).map(([day, items]) => {
               const net = items.reduce(
@@ -229,6 +237,13 @@ function TransactionsContent() {
                 </section>
               );
             })}
+            {visibleTransfers.map((transfer) => (
+              <section key={`transfer-${transfer.id}`} className="card flex min-h-[68px] items-center gap-3 p-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-inset text-ink-2"><ArrowLeftRight className="h-5 w-5" aria-hidden /></span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold">Transferência entre contas</span><span className="block truncate text-xs text-ink-2">{transfer.description} · {formatDayLabel(transfer.date)} · {transfer.fromAccountName ?? "Origem"} → {transfer.toAccountName ?? "Destino"}{transfer.status === "pending" ? " · Agendada" : ""}</span></span>
+                <span className="shrink-0 text-right"><span className="block text-sm font-bold tabular-nums">{money(transfer.amountCents)}</span><span className="text-xs text-ink-2">Transferência</span></span>
+              </section>
+            ))}
           </>
         )}
       </div>

@@ -48,4 +48,6 @@ export interface DataStore {
   deleteAccountType(uid: string, id: string): Promise<void>;
   listAccountTransfers(uid: string): Promise<AccountTransfer[]>;
   saveAccountTransfer(uid: string, transfer: AccountTransfer): Promise<void>;
+  saveAccountTransferAtomically(uid: string, transfer: AccountTransfer): Promise<void>;
+  deleteAccountTransfer(uid: string, id: string): Promise<void>;
 }

@@ -3,6 +3,7 @@ import { getAccountTypeOptions, type FinancialAccount, type FinancialAccountType
 import { listAccountTypes } from "./accountTypes";
 import { getTodayDateString, isValidDateString } from "./format";
 import type { AccountTransfer } from "./types";
+import { calculateAccountBalance } from "./finance";
 
 const ACCOUNT_ICONS = new Set(["Wallet", "Landmark", "CreditCard", "Banknote", "PiggyBank", "BriefcaseBusiness", "CircleDollarSign", "Building2"]);
 
@@ -34,6 +35,7 @@ export async function saveAccount(uid: string, input: Omit<FinancialAccount, "id
 export async function createAccountTransfer(
   uid: string,
   input: Omit<AccountTransfer, "id" | "status">,
+  id?: string,
 ): Promise<AccountTransfer> {
   if (input.fromAccountId === input.toAccountId) throw new Error("Escolha duas contas diferentes.");
   if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) throw new Error("Informe um valor maior que zero.");
@@ -41,21 +43,39 @@ export async function createAccountTransfer(
   if (input.description.trim().length > 120) throw new Error("A descrição pode ter no máximo 120 caracteres.");
   const store = getStore();
   const accounts = await store.listAccounts(uid);
-  if (!accounts.some((account) => account.id === input.fromAccountId) || !accounts.some((account) => account.id === input.toAccountId)) throw new Error("Uma das contas selecionadas não existe mais.");
+  const source = accounts.find((account) => account.id === input.fromAccountId);
+  const destination = accounts.find((account) => account.id === input.toAccountId);
+  if (!source || !destination) throw new Error("Uma das contas selecionadas não existe mais.");
+  const [transactions, currentTransfers] = await Promise.all([store.listAll(uid), store.listAccountTransfers(uid)]);
+  const remainingTransfers = currentTransfers.filter((transfer) => transfer.id !== id);
+  if (input.date <= getTodayDateString()) {
+    const available = calculateAccountBalance(source, transactions, remainingTransfers);
+    if (available < input.amountCents) throw new Error("Saldo insuficiente na conta de origem.");
+  }
+  if (id && !currentTransfers.some((transfer) => transfer.id === id)) throw new Error("Transferência não encontrada.");
   const transfer: AccountTransfer = {
     ...input,
     description: input.description.trim() || "Transferência entre contas",
-    id: store.newId(uid),
+    id: id ?? store.newId(uid),
     status: input.date <= getTodayDateString() ? "paid" : "pending",
-    fromAccountName: accounts.find((account) => account.id === input.fromAccountId)?.name,
-    toAccountName: accounts.find((account) => account.id === input.toAccountId)?.name,
+    fromAccountName: source.name,
+    toAccountName: destination.name,
   };
-  await store.saveAccountTransfer(uid, transfer);
+  await store.saveAccountTransferAtomically(uid, transfer);
   return transfer;
 }
 
+export async function deleteAccountTransfer(uid: string, id: string): Promise<void> {
+  const store = getStore();
+  if (!(await store.listAccountTransfers(uid)).some((item) => item.id === id)) throw new Error("Transferência não encontrada.");
+  await store.deleteAccountTransfer(uid, id);
+}
+
 export async function listAccountTransfers(uid: string): Promise<AccountTransfer[]> {
-  return (await getStore().listAccountTransfers(uid)).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  const today = getTodayDateString();
+  return (await getStore().listAccountTransfers(uid))
+    .map((transfer) => ({ ...transfer, status: transfer.date <= today ? "paid" as const : "pending" as const }))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
 }
 
 export async function deleteAccount(uid: string, id: string, replacementId?: string) {

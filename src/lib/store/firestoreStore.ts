@@ -213,4 +213,13 @@ export const firestoreStore: DataStore = {
     return snap.docs.map((item) => ({ id: item.id, ...item.data() } as AccountTransfer));
   }, []),
   saveAccountTransfer: (uid, transfer) => writeOptional(() => setDoc(transferDoc(uid, transfer.id), transfer)),
+  saveAccountTransferAtomically: (uid, transfer) => writeOptional(() => runTransaction(db(), async (transaction) => {
+    const fromRef = accountDoc(uid, transfer.fromAccountId);
+    const toRef = accountDoc(uid, transfer.toAccountId);
+    const transferRef = transferDoc(uid, transfer.id);
+    const [from, to] = await Promise.all([transaction.get(fromRef), transaction.get(toRef)]);
+    if (!from.exists() || !to.exists()) throw new Error("Uma das contas não existe mais.");
+    transaction.set(transferRef, transfer);
+  })),
+  deleteAccountTransfer: (uid, id) => writeOptional(() => deleteDoc(transferDoc(uid, id))),
 };
