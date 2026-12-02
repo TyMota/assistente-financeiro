@@ -271,3 +271,11 @@ Nenhum arquivo de licença foi identificado na raiz do projeto no material anali
 <p align="center">
   Feito para colocar ordem no caos financeiro. 🧢
 </p>
+
+## Resetar conta
+
+Para desenvolvimento local, execute `gcloud auth application-default login` com uma conta que tenha permissÃ£o para apagar documentos no Firestore. Alternativamente, configure `GOOGLE_APPLICATION_CREDENTIALS` com o caminho para um arquivo JSON de service account mantido fora do repositÃ³rio. A identidade do servidor precisa de permissÃ£o de exclusÃ£o no Firestore e, se o Storage for usado, permissÃ£o de listar e excluir objetos no bucket. Reinicie o servidor depois de configurar as credenciais. NÃ£o envie o JSON da chave em mensagens nem o versione no Git.
+
+O botão **Resetar minha conta** chama `POST /api/reset-account`. A rota valida o Firebase ID token no servidor, apaga recursivamente `users/{uid}` com o Firebase Admin SDK e remove arquivos dos prefixos `users/{uid}/` e `{uid}/` no Storage. A conta de Authentication é mantida. A operação pode ser repetida se houver uma falha durante a limpeza.
+
+Em produção no Google Cloud, configure Application Default Credentials para a identidade do servidor. Em outros ambientes, configure `FIREBASE_SERVICE_ACCOUNT_JSON` como segredo do servidor (JSON da service account), além de `FIREBASE_PROJECT_ID` e `FIREBASE_STORAGE_BUCKET`. Nunca use prefixo `NEXT_PUBLIC_` nas credenciais administrativas. Sem `FIREBASE_STORAGE_BUCKET`, a rota limpa o Firestore e pula a limpeza do Storage; os dados do app atualmente não armazenam arquivos no bucket.

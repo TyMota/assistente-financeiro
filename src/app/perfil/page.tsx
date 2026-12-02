@@ -6,7 +6,7 @@ import { Download, FlaskConical, LogOut, Monitor, Moon, Sun, Trash2 } from "luci
 import { AppShell } from "@/components/AppShell";
 import { AuthGuard } from "@/components/AuthGuard";
 import { PapiFace } from "@/components/Papi";
-import { SectionTitle, Segmented, Sheet } from "@/components/ui";
+import { SectionTitle, Segmented } from "@/components/ui";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useAssistant } from "@/contexts/AssistantContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -19,14 +19,15 @@ import { clearLocalData } from "@/lib/store/localStore";
 import { listAllTransactions } from "@/lib/transactions";
 
 function ProfileContent() {
-  const { user, logout } = useAuth();
+  const { user, logout, getToken } = useAuth();
   const { theme, setTheme } = useTheme();
-  const { notifyChange } = useAppData();
+  const { notifyChange, hideValues, toggleHideValues } = useAppData();
   const { clear } = useAssistant();
   const toast = useToast();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [confirmingWipe, setConfirmingWipe] = useState(false);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const uid = user!.uid;
 
   async function run(action: () => Promise<void>) {
@@ -43,20 +44,52 @@ function ProfileContent() {
   const exportAll = () =>
     run(async () => {
       const items = await listAllTransactions(uid);
-      if (!items.length) return toast({ message: "Exportar o quê? Tá vazio." });
+      if (!items.length) return toast({ message: "Não há lançamentos para exportar." });
       downloadCsv(items, `papi-financas-${getTodayDateString()}.csv`);
     });
 
   const seed = () =>
     run(async () => {
       if ((await listAllTransactions(uid)).length > 0) {
-        return toast({ message: "Você já tem lançamento de verdade. Não vou misturar com os de mentira." });
+        return toast({ message: "Você já tem lançamentos. Não vou misturar com os de exemplo." });
       }
       await seedSampleData(uid);
       notifyChange();
-      toast({ message: "Pronto, seis meses de perrengue inventado." });
+      toast({ message: "Dados de exemplo carregados." });
       router.push("/");
     });
+
+  async function resetAccount() {
+    setResetting(true);
+    try {
+      if (user?.isLocal) {
+        clearLocalData();
+      } else {
+        const token = await getToken(true);
+        if (!token) throw new Error("Sua sessão expirou. Entre novamente e tente outra vez.");
+        const response = await fetch("/api/reset-account", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        if (!response.ok) throw new Error(body.message ?? "Não foi possível resetar sua conta.");
+      }
+
+      clear();
+      setTheme("system");
+      if (hideValues) toggleHideValues();
+      notifyChange();
+      setConfirmingReset(false);
+      toast({ message: "Sua conta foi resetada. Você já pode começar do zero." });
+    } catch (error) {
+      toast({
+        tone: "error",
+        message: error instanceof Error ? error.message : "Não foi possível resetar sua conta. Tente novamente.",
+      });
+    } finally {
+      setResetting(false);
+    }
+  }
 
   return (
     <AppShell title="Perfil">
@@ -90,27 +123,30 @@ function ProfileContent() {
 
         <section className="card space-y-3 p-5">
           <SectionTitle>Seus dados</SectionTitle>
-          <button type="button" disabled={busy} className="btn btn-ghost w-full" onClick={exportAll}>
+          <button type="button" disabled={busy || resetting} className="btn btn-ghost w-full" onClick={exportAll}>
             <Download className="h-4 w-4" aria-hidden />
             Exportar tudo em CSV
           </button>
           {user?.isLocal ? (
-            <>
-              <button type="button" disabled={busy} className="btn btn-ghost w-full" onClick={seed}>
-                <FlaskConical className="h-4 w-4" aria-hidden />
-                Carregar dados de exemplo
-              </button>
-              <button type="button" disabled={busy} className="btn btn-danger w-full" onClick={() => setConfirmingWipe(true)}>
-                <Trash2 className="h-4 w-4" aria-hidden />
-                Apagar dados locais
-              </button>
-            </>
+            <button type="button" disabled={busy || resetting} className="btn btn-ghost w-full" onClick={seed}>
+              <FlaskConical className="h-4 w-4" aria-hidden />
+              Carregar dados de exemplo
+            </button>
           ) : null}
+          <button
+            type="button"
+            disabled={busy || resetting}
+            className="btn btn-danger w-full"
+            onClick={() => setConfirmingReset(true)}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+            Resetar minha conta
+          </button>
         </section>
 
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || resetting}
           className="btn btn-ghost w-full"
           onClick={() =>
             run(async () => {
@@ -124,29 +160,41 @@ function ProfileContent() {
         </button>
       </div>
 
-      <Sheet open={confirmingWipe} onClose={() => setConfirmingWipe(false)} title="Apagar tudo?">
-        <p className="mb-4 text-sm">
-          Lançamentos, tetos e recorrências deste navegador somem, sem volta. Agora é sério: exporte o CSV antes, se quiser guardar.
-        </p>
-        <div className="space-y-3">
-          <button
-            type="button"
-            className="btn btn-danger w-full"
-            onClick={() => {
-              clearLocalData();
-              clear();
-              notifyChange();
-              setConfirmingWipe(false);
-              toast({ message: "Tudo apagado. Ficha limpa, por enquanto." });
-            }}
+      {confirmingReset ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" role="presentation">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-account-title"
+            className="card w-full max-w-md space-y-5 p-6 shadow-2xl"
           >
-            Apagar tudo
-          </button>
-          <button type="button" className="btn btn-ghost w-full" onClick={() => setConfirmingWipe(false)}>
-            Deixa quieto
-          </button>
+            <div>
+              <h2 id="reset-account-title" className="text-lg font-bold">Resetar minha conta?</h2>
+              <p className="mt-2 text-sm text-muted">
+                Todos os seus lançamentos, contas, cartões, categorias, configurações, conversas e arquivos serão apagados permanentemente. Seu acesso ao aplicativo será mantido.
+              </p>
+            </div>
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={resetting}
+                className="btn btn-ghost"
+                onClick={() => setConfirmingReset(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={resetting}
+                className="btn btn-danger"
+                onClick={() => void resetAccount()}
+              >
+                {resetting ? "Resetando…" : "Sim, resetar minha conta"}
+              </button>
+            </div>
+          </section>
         </div>
-      </Sheet>
+      ) : null}
     </AppShell>
   );
 }

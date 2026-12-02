@@ -40,7 +40,7 @@ interface AuthContextValue {
   enterLocal: () => void;
   logout: () => Promise<void>;
   /** Token para chamadas à nossa API; null no modo local */
-  getToken: () => Promise<string | null>;
+  getToken: (forceRefresh?: boolean) => Promise<string | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -126,8 +126,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setUser(null);
           }
         },
-        getToken: async () =>
-          (await getFirebaseAuth()?.currentUser?.getIdToken()) ?? null,
+        getToken: async (forceRefresh = false) =>
+          (await getFirebaseAuth()?.currentUser?.getIdToken(forceRefresh)) ?? null,
       }}
     >
       {children}

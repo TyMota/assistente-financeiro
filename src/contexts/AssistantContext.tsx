@@ -148,9 +148,18 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   );
 
   const clear = useCallback(() => {
-    if (uidRef.current) update(EMPTY, uidRef.current);
+    const owner = uidRef.current;
+    sessionRef.current = EMPTY;
+    setSession(EMPTY);
+    if (owner) {
+      try {
+        window.sessionStorage.removeItem(storageKey(owner));
+      } catch {
+        // A conversa também foi removida da memória desta sessão.
+      }
+    }
     setError(null);
-  }, [update]);
+  }, []);
 
   const value = useMemo<AssistantValue>(
     () => ({
