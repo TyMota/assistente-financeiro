@@ -63,6 +63,13 @@ O projeto oferece dois modos de utilização:
 - Análise de despesas por categoria.
 - Indicadores de saldo e ritmo de gastos.
 
+### Carteira de investimentos
+
+- Cadastro de ações e FIIs negociados na B3, com operações de compra/venda, posição, preço médio e proventos.
+- Compras e vendas movimentam a conta escolhida sem aparecer como despesa/receita convencional; o valor das posições integra o patrimônio total.
+- Cotações da brapi.dev são identificadas como atrasadas. O app atualiza em intervalos de 15 minutos e preserva o último valor se o provedor falhar.
+- Para consultar tickers além do sandbox gratuito da API, configure `BRAPI_API_KEY` no servidor. Nenhuma contratação é feita pelo app.
+
 ### Categorias e personalização
 
 - Categorias de receitas e despesas.
@@ -162,11 +169,18 @@ Adicione ao `.env.local`:
 
 ```env
 GEMINI_API_KEY=sua_chave_gemini
+BRAPI_API_KEY=sua_chave_brapi
 ```
 
 Essa variável é utilizada exclusivamente no servidor pela rota `/api/parse-transaction`. A rota valida o acesso quando o Firebase está configurado e aceita arquivos de áudio de até 5 MB nos formatos suportados pelo código.
 
 Sem essa chave, o usuário ainda pode digitar e, quando suportado, utilizar o reconhecimento de voz nativo do navegador. A interpretação do texto da conversa é realizada no cliente pelo mecanismo determinístico do projeto.
+
+### Cotações da carteira
+
+A carteira usa a API REST da [brapi.dev](https://brapi.dev/docs) por uma rota do servidor, sem expor a chave no navegador. PETR4, VALE3, MGLU3, ITUB4 e, para FII, MXRF11 e HGLG11 aparecem na documentação como tickers consultáveis sem chave; para outros ativos, é necessário configurar `BRAPI_API_KEY`. Sem chave, a integração consulta um ticker por solicitação ao provedor. A API informa atualização a cada 15 minutos no plano Startup e a cada 5 minutos no Pro; o app consulta a cada 15 minutos. O plano gratuito tem cota e cobertura limitadas.
+
+A brapi declara que não é distribuidora licenciada pela B3, não fornece dados em tempo real ou SLA, e seus termos restringem a redistribuição dos dados. Por isso as cotações são sempre apresentadas como atrasadas e a chave fica desativada até ser configurada; em erro ou sem atualização, aparecem indisponíveis. Os planos Startup/Pro divulgados têm cobrança (Startup a R$ 99,99/mês equivalente na cobrança anual, R$ 1.199,90 cobrados por ano, conforme a página de preços consultada em dezembro de 2026). A integração não contrata plano nem inclui chave. Confirme com o provedor se os termos permitem o uso pretendido em produto multiusuário e revise cobertura/preço vigentes antes de habilitar em produção.
 
 ## Scripts disponíveis
 

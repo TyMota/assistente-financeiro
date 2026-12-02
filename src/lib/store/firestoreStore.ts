@@ -16,7 +16,7 @@ import {
 import { getFirebaseDb } from "../firebase";
 import { shiftMonthKey } from "../format";
 import { compact, toRecurrence, toSettings, toTransaction } from "./sanitize";
-import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type CreditCard, type FinancialAccount, type Transaction } from "../types";
+import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type CreditCard, type FinancialAccount, type Transaction, type InvestmentAsset, type InvestmentOperation, type InvestmentDividend } from "../types";
 import type { DataStore } from "./types";
 
 function db(): Firestore {
@@ -42,6 +42,8 @@ const transferCol = (uid: string) => collection(db(), "users", uid, "accountTran
 const transferDoc = (uid: string, id: string) => doc(db(), "users", uid, "accountTransfers", id);
 const creditCardCol = (uid: string) => collection(db(), "users", uid, "creditCards");
 const creditCardDoc = (uid: string, id: string) => doc(db(), "users", uid, "creditCards", id);
+const investmentCollection = (uid: string, name: string) => collection(db(), "users", uid, name);
+const investmentDocument = (uid: string, name: string, id: string) => doc(db(), "users", uid, name, id);
 
 const mapTx = (snap: QuerySnapshot) =>
   snap.docs.map((d) => toTransaction(d.id, d.data()));
@@ -315,5 +317,32 @@ export const firestoreStore: DataStore = {
     const settingsSnap = await transaction.get(settingsRef);
     transaction.delete(creditCardDoc(uid, id));
     if (settingsSnap.data()?.defaultCreditCardId === id) transaction.set(settingsRef, { ...(settingsSnap.data() ?? { budgets: {} }), defaultCreditCardId: null, updatedAt: serverTimestamp() });
+  })),
+  listInvestmentAssets: async (uid) => (await getDocs(investmentCollection(uid, "investmentAssets"))).docs.map((item) => ({ id: item.id, ...item.data() } as InvestmentAsset)),
+  saveInvestmentAsset: (uid, item) => writeOptional(() => setDoc(investmentDocument(uid, "investmentAssets", item.id), item)),
+  deleteInvestmentAsset: (uid, id) => writeOptional(() => deleteDoc(investmentDocument(uid, "investmentAssets", id))),
+  listInvestmentOperations: async (uid) => (await getDocs(investmentCollection(uid, "investmentOperations"))).docs.map((item) => ({ id: item.id, ...item.data() } as InvestmentOperation)),
+  saveInvestmentOperation: (uid, item) => writeOptional(() => setDoc(investmentDocument(uid, "investmentOperations", item.id), item)),
+  deleteInvestmentOperation: (uid, id) => writeOptional(() => deleteDoc(investmentDocument(uid, "investmentOperations", id))),
+  listInvestmentDividends: async (uid) => (await getDocs(investmentCollection(uid, "investmentDividends"))).docs.map((item) => ({ id: item.id, ...item.data() } as InvestmentDividend)),
+  saveInvestmentDividend: (uid, item) => writeOptional(() => setDoc(investmentDocument(uid, "investmentDividends", item.id), item)),
+  deleteInvestmentDividend: (uid, id) => writeOptional(() => deleteDoc(investmentDocument(uid, "investmentDividends", id))),
+  saveInvestmentBundle: (uid, operation, asset, cashTx) => writeOptional(() => runTransaction(db(), async (transaction) => {
+    const account = await transaction.get(accountDoc(uid, operation.accountId));
+    if (!account.exists()) throw new Error("A conta selecionada não existe mais.");
+    transaction.set(investmentDocument(uid, "investmentOperations", operation.id), operation);
+    transaction.set(investmentDocument(uid, "investmentAssets", asset.id), asset);
+    transaction.set(txDoc(uid, cashTx.id), cashTx);
+  })),
+  deleteInvestmentBundle: (uid, operationId, cashTransactionId, asset) => writeOptional(() => runTransaction(db(), async (transaction) => {
+    transaction.delete(investmentDocument(uid, "investmentOperations", operationId));
+    transaction.delete(txDoc(uid, cashTransactionId));
+    transaction.set(investmentDocument(uid, "investmentAssets", asset.id), asset);
+  })),
+  saveInvestmentDividendBundle: (uid, dividend, cashTx) => writeOptional(() => runTransaction(db(), async (transaction) => {
+    const account = await transaction.get(accountDoc(uid, dividend.accountId));
+    if (!account.exists()) throw new Error("A conta selecionada não existe mais.");
+    transaction.set(investmentDocument(uid, "investmentDividends", dividend.id), dividend);
+    transaction.set(txDoc(uid, cashTx.id), cashTx);
   })),
 };

@@ -27,6 +27,7 @@ export function toTransaction(id: string, data: Raw): Transaction {
   if (typeof data.creditCardId === "string") tx.creditCardId = data.creditCardId;
   if (data.creditCardPayment === true) tx.creditCardPayment = true;
   if (typeof data.creditCardInvoiceKey === "string") tx.creditCardInvoiceKey = data.creditCardInvoiceKey;
+  if (data.investmentCashImpact === true) tx.investmentCashImpact = true;
   return tx;
 }
 

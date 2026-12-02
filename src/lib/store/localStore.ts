@@ -1,5 +1,5 @@
 import { compact, toRecurrence, toSettings, toTransaction } from "./sanitize";
-import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type CreditCard, type FinancialAccount, type Recurrence, type Transaction, type UserSettings } from "../types";
+import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type CreditCard, type FinancialAccount, type Recurrence, type Transaction, type UserSettings, type InvestmentAsset, type InvestmentOperation, type InvestmentDividend } from "../types";
 import type { DataStore } from "./types";
 
 const STORAGE_KEY = "papi-local-data-v1";
@@ -13,6 +13,9 @@ interface LocalData {
   accountTypes: Record<string, AccountTypeOption>;
   accountTransfers: Record<string, AccountTransfer>;
   creditCards: Record<string, CreditCard>;
+  investmentAssets: Record<string, InvestmentAsset>;
+  investmentOperations: Record<string, InvestmentOperation>;
+  investmentDividends: Record<string, InvestmentDividend>;
 }
 
 function read(): LocalData {
@@ -25,6 +28,7 @@ function read(): LocalData {
     accountTypes: {},
     accountTransfers: {},
     creditCards: {},
+    investmentAssets: {}, investmentOperations: {}, investmentDividends: {},
   };
   const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!raw) return empty;
@@ -38,6 +42,9 @@ function read(): LocalData {
       accountTypes?: Record<string, AccountTypeOption>;
       accountTransfers?: Record<string, AccountTransfer>;
       creditCards?: Record<string, CreditCard>;
+      investmentAssets?: Record<string, InvestmentAsset>;
+      investmentOperations?: Record<string, InvestmentOperation>;
+      investmentDividends?: Record<string, InvestmentDividend>;
     };
     return {
       transactions: Object.fromEntries(
@@ -58,6 +65,7 @@ function read(): LocalData {
       accountTypes: parsed.accountTypes ?? {},
       accountTransfers: parsed.accountTransfers ?? {},
       creditCards: parsed.creditCards ?? {},
+      investmentAssets: parsed.investmentAssets ?? {}, investmentOperations: parsed.investmentOperations ?? {}, investmentDividends: parsed.investmentDividends ?? {},
     };
   } catch {
     // Nunca sobrescreve em silêncio: preserva o conteúdo ilegível para resgate
@@ -173,6 +181,18 @@ export const localStore: DataStore = {
   listCreditCards: async () => Object.values(read().creditCards),
   async saveCreditCard(_uid, card) { const data = read(); if (card.isDefault) for (const item of Object.values(data.creditCards)) item.isDefault = false; data.creditCards[card.id] = card; write(data); },
   async deleteCreditCard(_uid, id) { const data = read(); delete data.creditCards[id]; if (data.settings.defaultCreditCardId === id) data.settings.defaultCreditCardId = null; write(data); },
+  listInvestmentAssets: async () => Object.values(read().investmentAssets),
+  async saveInvestmentAsset(_uid, asset) { const data = read(); data.investmentAssets[asset.id] = asset; write(data); },
+  async deleteInvestmentAsset(_uid, id) { const data = read(); delete data.investmentAssets[id]; write(data); },
+  listInvestmentOperations: async () => Object.values(read().investmentOperations),
+  async saveInvestmentOperation(_uid, item) { const data = read(); data.investmentOperations[item.id] = item; write(data); },
+  async deleteInvestmentOperation(_uid, id) { const data = read(); delete data.investmentOperations[id]; write(data); },
+  listInvestmentDividends: async () => Object.values(read().investmentDividends),
+  async saveInvestmentDividend(_uid, item) { const data = read(); data.investmentDividends[item.id] = item; write(data); },
+  async deleteInvestmentDividend(_uid, id) { const data = read(); delete data.investmentDividends[id]; write(data); },
+  async saveInvestmentBundle(_uid, operation, asset, cashTx) { const data = read(); data.investmentOperations[operation.id] = operation; data.investmentAssets[asset.id] = asset; data.transactions[cashTx.id] = cashTx; write(data); },
+  async deleteInvestmentBundle(_uid, operationId, cashTransactionId, asset) { const data = read(); delete data.investmentOperations[operationId]; delete data.transactions[cashTransactionId]; data.investmentAssets[asset.id] = asset; write(data); },
+  async saveInvestmentDividendBundle(_uid, dividend, cashTx) { const data = read(); data.investmentDividends[dividend.id] = dividend; data.transactions[cashTx.id] = cashTx; write(data); },
 };
 
 export function clearLocalData(): void {

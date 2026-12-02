@@ -110,6 +110,8 @@ export interface Transaction {
   /** Pagamento de fatura: débito bancário excluído das despesas para evitar duplicidade. */
   creditCardPayment?: boolean;
   creditCardInvoiceKey?: string;
+  /** Compra/venda ligada à carteira: altera o caixa da conta, sem virar receita/despesa. */
+  investmentCashImpact?: boolean;
   /** Data no formato ISO YYYY-MM-DD */
   date: string;
   status: TransactionStatus;
@@ -120,6 +122,23 @@ export interface Transaction {
   totalPurchaseCents?: number;
   /** Recorrência (mensal) que gerou este lançamento */
   recurrenceId?: string;
+}
+
+export type InvestmentAssetType = "stock" | "fii";
+export interface InvestmentAsset {
+  id: string; ticker: string; name: string; type: InvestmentAssetType;
+  quantity: number; averagePriceCents: number; acquiredAt: string;
+  quotePriceCents?: number; quoteChangeCents?: number; quoteChangePercent?: number;
+  quoteUpdatedAt?: string; quoteStatus?: "delayed" | "unavailable";
+}
+export interface InvestmentOperation {
+  id: string; assetId: string; ticker: string; type: "buy" | "sell";
+  quantity: number; unitPriceCents: number; date: string; accountId: string;
+  cashTransactionId: string;
+}
+export interface InvestmentDividend {
+  id: string; assetId: string; ticker: string; amountCents: number;
+  date: string; accountId: string; cashTransactionId: string;
 }
 
 export type TransactionInput = Omit<Transaction, "id">;

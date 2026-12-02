@@ -49,6 +49,10 @@ service cloud.firestore {
             && request.resource.data.category == 'credit_card_payment'
             && request.resource.data.creditCardInvoiceKey is string
             && validCardLink(userId, request.resource.data)))
+        && (!request.resource.data.keys().hasAny(['investmentCashImpact'])
+          || (request.resource.data.investmentCashImpact == true
+            && request.resource.data.category == 'investment'
+            && validAccountLink(userId, request.resource.data)))
         && ((validAccountLink(userId, request.resource.data)
             && (!request.resource.data.keys().hasAny(['creditCardId']) || request.resource.data.creditCardId == null || validCardLink(userId, request.resource.data)))
           || (validCardLink(userId, request.resource.data)
@@ -184,6 +188,38 @@ service cloud.firestore {
         && request.resource.data.paymentAccountId is string
         && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(request.resource.data.paymentAccountId))
         && request.resource.data.isDefault is bool;
+    }
+
+    match /users/{userId}/investmentAssets/{assetId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['ticker', 'name', 'type', 'quantity', 'averagePriceCents', 'acquiredAt'])
+        && request.resource.data.ticker is string && request.resource.data.ticker.matches('^[A-Z0-9]{4,8}$')
+        && request.resource.data.name is string && request.resource.data.name.size() <= 100
+        && request.resource.data.type in ['stock', 'fii']
+        && request.resource.data.quantity is number && request.resource.data.quantity >= 0
+        && request.resource.data.averagePriceCents is int && request.resource.data.averagePriceCents >= 0
+        && request.resource.data.acquiredAt is string && request.resource.data.acquiredAt.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+    match /users/{userId}/investmentOperations/{operationId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['assetId', 'ticker', 'type', 'quantity', 'unitPriceCents', 'date', 'accountId', 'cashTransactionId'])
+        && request.resource.data.assetId is string && request.resource.data.ticker is string
+        && request.resource.data.type in ['buy', 'sell']
+        && request.resource.data.quantity is number && request.resource.data.quantity > 0
+        && request.resource.data.unitPriceCents is int && request.resource.data.unitPriceCents > 0
+        && request.resource.data.date is string && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(request.resource.data.accountId));
+    }
+    match /users/{userId}/investmentDividends/{dividendId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['assetId', 'ticker', 'amountCents', 'date', 'accountId', 'cashTransactionId'])
+        && request.resource.data.assetId is string && request.resource.data.ticker is string
+        && request.resource.data.amountCents is int && request.resource.data.amountCents > 0
+        && request.resource.data.date is string && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(request.resource.data.accountId));
     }
 
     // Bloqueia qualquer outro acesso por padrão

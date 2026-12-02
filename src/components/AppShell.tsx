@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   ChartColumn,
   CreditCard,
+  TrendingUp,
   Wallet,
   Tags,
   Eye,
@@ -34,6 +35,7 @@ const NAV = [
   { href: "/categorias", label: "Categorias", icon: Tags },
   { href: "/contas", label: "Contas", icon: Wallet },
   { href: "/cartoes", label: "Cartões", icon: CreditCard },
+  { href: "/carteira", label: "Carteira", icon: TrendingUp },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {
@@ -167,7 +169,7 @@ export function AppShell({
         className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-navy bg-navy text-cream md:hidden dark:border-hair"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
-        <div className="mx-auto grid max-w-2xl grid-cols-8 items-end px-1">
+        <div className="mx-auto grid max-w-3xl grid-cols-9 items-end px-1">
           {NAV.slice(0, 3).map((item) => (
             <MobileTab key={item.href} {...item} active={isActive(pathname, item.href)} />
           ))}

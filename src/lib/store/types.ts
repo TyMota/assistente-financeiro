@@ -8,6 +8,7 @@ import type {
   Transaction,
   TransactionFields,
   UserSettings,
+  InvestmentAsset, InvestmentOperation, InvestmentDividend,
 } from "../types";
 
 export type WriteOp =
@@ -54,4 +55,16 @@ export interface DataStore {
   listCreditCards(uid: string): Promise<CreditCard[]>;
   saveCreditCard(uid: string, card: CreditCard): Promise<void>;
   deleteCreditCard(uid: string, id: string): Promise<void>;
+  listInvestmentAssets(uid: string): Promise<InvestmentAsset[]>;
+  saveInvestmentAsset(uid: string, asset: InvestmentAsset): Promise<void>;
+  deleteInvestmentAsset(uid: string, id: string): Promise<void>;
+  listInvestmentOperations(uid: string): Promise<InvestmentOperation[]>;
+  saveInvestmentOperation(uid: string, operation: InvestmentOperation): Promise<void>;
+  deleteInvestmentOperation(uid: string, id: string): Promise<void>;
+  listInvestmentDividends(uid: string): Promise<InvestmentDividend[]>;
+  saveInvestmentDividend(uid: string, dividend: InvestmentDividend): Promise<void>;
+  deleteInvestmentDividend(uid: string, id: string): Promise<void>;
+  saveInvestmentBundle(uid: string, operation: InvestmentOperation, asset: InvestmentAsset, cashTx: Transaction): Promise<void>;
+  deleteInvestmentBundle(uid: string, operationId: string, cashTransactionId: string, asset: InvestmentAsset): Promise<void>;
+  saveInvestmentDividendBundle(uid: string, dividend: InvestmentDividend, cashTx: Transaction): Promise<void>;
 }

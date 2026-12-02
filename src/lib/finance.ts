@@ -22,7 +22,7 @@ export function isBudgetCategory(categoryId: string): boolean {
 /** Saldo atual: inicial mais transações liquidadas vinculadas à conta. */
 export function calculateAccountBalance(account: Pick<FinancialAccount, "id" | "initialBalanceCents">, transactions: readonly Transaction[], transfers: readonly AccountTransfer[] = []): number {
   const transactionBalance = transactions.reduce((balance, tx) => {
-    if (tx.accountId !== account.id || tx.status !== "paid" || isInvestmentTransaction(tx)) return balance;
+    if (tx.accountId !== account.id || tx.status !== "paid" || (isInvestmentTransaction(tx) && tx.investmentCashImpact !== true)) return balance;
     return balance + (tx.type === "income" ? tx.amountCents : -tx.amountCents);
   }, account.initialBalanceCents);
   return transfers.reduce((balance, transfer) => {
@@ -42,8 +42,8 @@ export function calculateAvailableBalance(accounts: readonly FinancialAccount[],
   return accounts.filter((account) => !isInvestmentAccount(account)).reduce((sum, account) => sum + calculateAccountBalance(account, transactions, transfers), 0);
 }
 
-export function calculateNetWorth(accounts: readonly FinancialAccount[], transactions: readonly Transaction[], transfers: readonly AccountTransfer[] = []): number {
-  return accounts.reduce((sum, account) => sum + calculateAccountBalance(account, transactions, transfers), 0);
+export function calculateNetWorth(accounts: readonly FinancialAccount[], transactions: readonly Transaction[], transfers: readonly AccountTransfer[] = [], portfolioValueCents = 0): number {
+  return accounts.reduce((sum, account) => sum + calculateAccountBalance(account, transactions, transfers), 0) + portfolioValueCents;
 }
 
 export interface CategorySummary {
