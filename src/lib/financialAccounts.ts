@@ -86,7 +86,8 @@ export async function deleteAccount(uid: string, id: string, replacementId?: str
   const transactions = (await store.listAll(uid)).filter((item) => item.accountId === id);
   const recurrences = (await store.listRecurrences(uid)).filter((item) => item.accountId === id);
   const transfers = (await store.listAccountTransfers(uid)).filter((item) => item.fromAccountId === id || item.toAccountId === id);
-  if ((transactions.length || recurrences.length || transfers.length || account.initialBalanceCents !== 0) && !replacementId) throw new Error("Transfira o saldo inicial e as movimentações vinculadas para outra conta antes de excluir.");
+  const linkedCards = (await store.listCreditCards(uid)).filter((card) => card.paymentAccountId === id);
+  if ((transactions.length || recurrences.length || transfers.length || linkedCards.length || account.initialBalanceCents !== 0) && !replacementId) throw new Error("Transfira o saldo inicial, as movimentações e os cartões vinculados para outra conta antes de excluir.");
   const replacement = replacementId ? accounts.find((item) => item.id === replacementId && item.id !== id) : undefined;
   if (replacementId && !replacement) throw new Error("Escolha outra conta válida para receber as movimentações.");
   if (replacement) {
@@ -99,6 +100,7 @@ export async function deleteAccount(uid: string, id: string, replacementId?: str
       fromAccountId: transfer.fromAccountId === id ? replacement.id : transfer.fromAccountId,
       toAccountId: transfer.toAccountId === id ? replacement.id : transfer.toAccountId,
     });
+    for (const card of linkedCards) await store.saveCreditCard(uid, { ...card, paymentAccountId: replacement.id });
     await store.saveAccount(uid, {
       ...replacement,
       initialBalanceCents: replacement.initialBalanceCents + account.initialBalanceCents,

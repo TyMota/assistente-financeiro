@@ -24,7 +24,9 @@ export function TransactionItem({
   const today = getTodayDateString();
   const isOverdue = !isPaid && tx.date < today;
 
-  const statusLabel = isPaid
+  const statusLabel = tx.creditCardId && !tx.creditCardPayment
+    ? tx.date > today ? "Parcela futura" : "No crédito"
+    : isPaid
     ? isIncome
       ? "Recebido"
       : "Pago"
@@ -44,7 +46,7 @@ export function TransactionItem({
   return (
     <div className="flex items-center gap-0.5 pr-1 sm:gap-1 sm:pr-2">
       <Link
-        href={`/lancamentos/${tx.id}`}
+        href={tx.creditCardPayment ? "/cartoes" : `/lancamentos/${tx.id}`}
         className="flex min-h-[68px] min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-2.5 sm:gap-3 sm:px-3 transition-colors hover:bg-inset"
       >
         <span
@@ -80,7 +82,7 @@ export function TransactionItem({
         </span>
       </Link>
 
-      <button
+      {!tx.creditCardPayment && !tx.creditCardId ? <button
         type="button"
         disabled={busy}
         aria-pressed={isPaid}
@@ -104,7 +106,7 @@ export function TransactionItem({
         >
           <Check className="h-4 w-4" strokeWidth={3} aria-hidden />
         </span>
-      </button>
+      </button> : null}
     </div>
   );
 }

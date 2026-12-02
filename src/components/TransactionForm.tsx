@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useAccounts, useAppData } from "@/contexts/AppDataContext";
+import { useAccounts, useAppData, useCreditCards } from "@/contexts/AppDataContext";
 import { ArrowDownLeft, ArrowUpRight, Check, Clock, Trash2 } from "lucide-react";
 import { FormError, MoneyInput, Segmented } from "@/components/ui";
 import { getCategoryVisual } from "@/lib/categoryMeta";
@@ -48,6 +48,8 @@ export function TransactionForm({
   const isEdit = Boolean(initialData);
   const { data: loadedAccounts } = useAccounts();
   const accounts = useMemo(() => loadedAccounts ?? [], [loadedAccounts]);
+  const { data: loadedCards } = useCreditCards();
+  const cards = useMemo(() => (loadedCards ?? []).filter((card) => !card.archived || card.id === initialData?.creditCardId), [loadedCards, initialData?.creditCardId]);
 
   const [type, setType] = useState<TransactionType>(initialData?.type ?? "expense");
   const [description, setDescription] = useState(initialData?.description ?? "");
@@ -56,6 +58,8 @@ export function TransactionForm({
   );
   const [category, setCategory] = useState(initialData?.category ?? "food");
   const [accountId, setAccountId] = useState(initialData?.accountId ?? "");
+  const [paymentMethod, setPaymentMethod] = useState(initialData?.creditCardId ? "card" : "account");
+  const [creditCardId, setCreditCardId] = useState(initialData?.creditCardId ?? "");
   // Enquanto a pessoa não escolhe, a categoria acompanha a descrição
   const [categoryTouched, setCategoryTouched] = useState(isEdit);
   const [date, setDate] = useState(initialData?.date ?? today);
@@ -76,8 +80,13 @@ export function TransactionForm({
     if (!accountId && accounts.length) setAccountId(accounts.find((account) => account.isDefault)?.id ?? accounts[0].id);
   }, [accountId, accounts]);
 
+  useEffect(() => {
+    if (!creditCardId && cards.length) setCreditCardId(cards.find((card) => card.isDefault)?.id ?? cards[0].id);
+  }, [creditCardId, cards]);
+
   function changeType(next: TransactionType) {
     setType(next);
+    if (next === "income") setPaymentMethod("account");
     if (!getCategoriesByType(next).some((c) => c.id === category)) {
       setCategory(getCategoriesByType(next)[0].id);
       setCategoryTouched(false);
@@ -94,7 +103,7 @@ export function TransactionForm({
 
   function changeDate(next: string) {
     setDate(next);
-    if (!statusTouched) setStatus(next > today ? "pending" : "paid");
+    if (!statusTouched || paymentMethod === "card" || initialData?.creditCardId) setStatus(next > today ? "pending" : "paid");
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -108,8 +117,12 @@ export function TransactionForm({
       setError("Com o quê foi? Diga, que eu não adivinho.");
       return;
     }
-    if (!accounts.some((account) => account.id === accountId)) {
+    if (!(type === "expense" && paymentMethod === "card") && !accounts.some((account) => account.id === accountId)) {
       setError("Escolha uma conta válida para esta movimentação.");
+      return;
+    }
+    if (type === "expense" && paymentMethod === "card" && !cards.some((card) => card.id === creditCardId)) {
+      setError("Escolha um cartão válido para esta compra.");
       return;
     }
     if (!isValidDateString(date)) {
@@ -127,7 +140,7 @@ export function TransactionForm({
     setSubmitting(true);
     try {
       await onSubmit(
-        { description: description.trim(), amountCents, type, category, accountId, date, status },
+        { description: description.trim(), amountCents, type, category, accountId: type === "expense" && paymentMethod === "card" ? undefined : accountId, creditCardId: type === "expense" && paymentMethod === "card" ? creditCardId : undefined, date, status },
         planKind === "installments"
           ? { kind: "installments", count, startsNextMonth }
           : { kind: planKind },
@@ -220,14 +233,26 @@ export function TransactionForm({
         </div>
       </fieldset>
 
-      <div>
+      {type === "expense" ? <div>
+        <span className="mb-1.5 block text-sm font-bold">Como pagou?</span>
+        <Segmented label="Forma de pagamento" value={paymentMethod} onChange={(value) => { setPaymentMethod(value); if (value === "card" && planKind === "monthly") setPlanKind("once"); }} options={[{ value: "account", label: "Conta" }, { value: "card", label: "Cartão de crédito" }]} />
+      </div> : null}
+
+      {type === "expense" && paymentMethod === "card" ? <div>
+        <label htmlFor="tx-credit-card" className="mb-1.5 block text-sm font-bold">Cartão</label>
+        <select id="tx-credit-card" className="field" required value={creditCardId} onChange={(event) => setCreditCardId(event.target.value)}>
+          <option value="">Selecione um cartão</option>
+          {cards.map((card) => <option key={card.id} value={card.id}>{card.name} · {card.brand}{card.isDefault ? " · Padrão" : ""}</option>)}
+        </select>
+        {cards.length === 0 ? <p className="mt-1 text-xs text-bad">Cadastre um cartão antes de lançar compras no crédito.</p> : null}
+      </div> : <div>
         <label htmlFor="tx-account" className="mb-1.5 block text-sm font-bold">{type === "income" ? "Conta de destino" : "Conta de origem"}</label>
         <select id="tx-account" className="field" required value={accountId} onChange={(event) => setAccountId(event.target.value)}>
           <option value="">Selecione uma conta</option>
           {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}{account.isDefault ? " · Padrão" : ""}</option>)}
         </select>
         {accounts.length === 0 ? <p className="mt-1 text-xs text-bad">Cadastre uma conta antes de criar movimentações.</p> : null}
-      </div>
+      </div>}
 
       <div>
         <label htmlFor="tx-date" className="mb-1.5 block text-sm font-bold">
@@ -252,7 +277,9 @@ export function TransactionForm({
         </div>
       </div>
 
-      <div>
+      {initialData?.creditCardId ? <p className="rounded-xl bg-inset p-3 text-sm text-ink-2">Compra no cartão: a despesa entra na categoria e o pagamento é controlado na fatura. Alterar a forma de pagamento pode mudar a conta debitada.</p> : null}
+
+      {initialData?.creditCardId ? <p className="text-sm text-ink-2">Situação financeira controlada pela fatura ({status === "paid" ? "compra registrada" : "parcela futura"}).</p> : <div>
         <span className="mb-1.5 block text-sm font-bold">Situação</span>
         <Segmented
           label="Situação"
@@ -266,7 +293,7 @@ export function TransactionForm({
             { value: "pending", label: type === "income" ? "A receber" : "A pagar", icon: <Clock className="h-4 w-4" aria-hidden /> },
           ]}
         />
-      </div>
+      </div>}
 
       {!isEdit ? (
         <div>
@@ -278,7 +305,7 @@ export function TransactionForm({
             options={[
               { value: "once", label: "Uma vez" },
               ...(type === "expense" ? [{ value: "installments" as const, label: "Parcelado" }] : []),
-              { value: "monthly", label: "Todo mês" },
+              ...(paymentMethod === "card" ? [] : [{ value: "monthly" as const, label: "Todo mês" }]),
             ]}
           />
           {planKind === "installments" ? (

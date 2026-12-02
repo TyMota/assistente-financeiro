@@ -10,13 +10,13 @@ import {
   serverTimestamp,
   setDoc,
   where,
-  writeBatch,
   type Firestore,
   type QuerySnapshot,
 } from "firebase/firestore";
 import { getFirebaseDb } from "../firebase";
+import { shiftMonthKey } from "../format";
 import { compact, toRecurrence, toSettings, toTransaction } from "./sanitize";
-import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type FinancialAccount } from "../types";
+import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type CreditCard, type FinancialAccount, type Transaction } from "../types";
 import type { DataStore } from "./types";
 
 function db(): Firestore {
@@ -40,9 +40,23 @@ const accountTypesCol = (uid: string) => collection(db(), "users", uid, "account
 const accountTypeDoc = (uid: string, id: string) => doc(db(), "users", uid, "accountTypes", id);
 const transferCol = (uid: string) => collection(db(), "users", uid, "accountTransfers");
 const transferDoc = (uid: string, id: string) => doc(db(), "users", uid, "accountTransfers", id);
+const creditCardCol = (uid: string) => collection(db(), "users", uid, "creditCards");
+const creditCardDoc = (uid: string, id: string) => doc(db(), "users", uid, "creditCards", id);
 
 const mapTx = (snap: QuerySnapshot) =>
   snap.docs.map((d) => toTransaction(d.id, d.data()));
+
+function cardLimitImpact(tx: Transaction | null): { cardId: string; delta: number } | null {
+  if (!tx?.creditCardId) return null;
+  return { cardId: tx.creditCardId, delta: tx.creditCardPayment ? -tx.amountCents : tx.amountCents };
+}
+
+function invoiceKeyFor(cardId: string, closingDay: number, tx: Transaction): string {
+  if (tx.creditCardInvoiceKey) return tx.creditCardInvoiceKey;
+  const month = tx.date.slice(0, 7);
+  const period = Number(tx.date.slice(8, 10)) > closingDay ? shiftMonthKey(month, 1) : month;
+  return `${cardId}:${period}`;
+}
 
 function isPermissionDenied(error: unknown): boolean {
   return (
@@ -111,25 +125,73 @@ export const firestoreStore: DataStore = {
 
   async commit(uid, ops) {
     if (ops.length === 0) return;
-    const batch = writeBatch(db());
-    for (const op of ops) {
-      if (op.kind === "delete") {
-        batch.delete(txDoc(uid, op.id));
-      } else if (op.kind === "update") {
-        batch.update(txDoc(uid, op.id), {
+    if (ops.length > 450) throw new Error("Divida a alteração em grupos menores para manter a transação segura.");
+    await runTransaction(db(), async (transaction) => {
+      const ids = [...new Set(ops.map((op) => op.kind === "set" ? op.tx.id : op.id))];
+      const snapshots = await Promise.all(ids.map((id) => transaction.get(txDoc(uid, id))));
+      const currentById = new Map(snapshots.map((snap) => [snap.id, snap.exists() ? toTransaction(snap.id, snap.data()) : null]));
+      const impacts = new Map<string, number>();
+      const invoiceEvents = new Map<string, Array<{ tx: Transaction; sign: number }>>();
+      for (const op of ops) {
+        const id = op.kind === "set" ? op.tx.id : op.id;
+        const previous = currentById.get(id) ?? null;
+        let next: Transaction | null = null;
+        if (op.kind === "set") next = op.tx;
+        else if (op.kind === "update" && previous) next = {
+          ...previous,
           ...compact(op.fields),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        const { id, ...data } = op.tx;
-        batch.set(txDoc(uid, id), {
-          ...compact(data),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+          accountId: op.fields.accountId === null ? undefined : op.fields.accountId ?? previous.accountId,
+          creditCardId: op.fields.creditCardId === null ? undefined : op.fields.creditCardId ?? previous.creditCardId,
+          creditCardInvoiceKey: op.fields.creditCardInvoiceKey === null ? undefined : op.fields.creditCardInvoiceKey ?? previous.creditCardInvoiceKey,
+        };
+        const oldImpact = cardLimitImpact(previous);
+        const newImpact = cardLimitImpact(next);
+        if (oldImpact) impacts.set(oldImpact.cardId, (impacts.get(oldImpact.cardId) ?? 0) - oldImpact.delta);
+        if (newImpact) impacts.set(newImpact.cardId, (impacts.get(newImpact.cardId) ?? 0) + newImpact.delta);
+        if (previous?.creditCardId) invoiceEvents.set(previous.creditCardId, [...(invoiceEvents.get(previous.creditCardId) ?? []), { tx: previous, sign: -1 }]);
+        if (next?.creditCardId) invoiceEvents.set(next.creditCardId, [...(invoiceEvents.get(next.creditCardId) ?? []), { tx: next, sign: 1 }]);
+        currentById.set(id, next);
       }
-    }
-    await batch.commit();
+      const cardIds = [...new Set([...impacts.keys(), ...invoiceEvents.keys()])];
+      if (ids.length + cardIds.length > 500) throw new Error("Esta alteração é grande demais para uma gravação atômica.");
+      const cardSnapshots = await Promise.all(cardIds.map((cardId) => transaction.get(creditCardDoc(uid, cardId))));
+      if (ops.length + cardIds.length > 500) throw new Error("Esta alteração é grande demais para uma gravação atômica.");
+      const cardData = new Map(cardSnapshots.map((snap) => [snap.id, snap.exists() ? snap.data() : null]));
+      for (const cardId of cardIds) {
+        const current = cardData.get(cardId);
+        if (!current) throw new Error("Um cartão vinculado à movimentação não existe mais.");
+        const used = typeof current.limitUsedCents === "number" ? current.limitUsedCents : 0;
+        const nextUsed = used + (impacts.get(cardId) ?? 0);
+        if (nextUsed < 0) throw new Error("O pagamento excede o limite comprometido no cartão.");
+        if (nextUsed > Number(current.limitCents)) throw new Error("O valor excede o limite disponível do cartão.");
+        const invoiceTotals = { ...((current.invoiceTotalsCents ?? {}) as Record<string, number>) };
+        const invoicePaid = { ...((current.invoicePaidCents ?? {}) as Record<string, number>) };
+        const touchedInvoices = new Set<string>();
+        for (const event of invoiceEvents.get(cardId) ?? []) {
+          const key = invoiceKeyFor(cardId, Number(current.closingDay), event.tx);
+          touchedInvoices.add(key);
+          if (event.tx.creditCardPayment) invoicePaid[key] = (invoicePaid[key] ?? 0) + event.sign * event.tx.amountCents;
+          else invoiceTotals[key] = (invoiceTotals[key] ?? 0) + event.sign * event.tx.amountCents;
+        }
+        for (const key of touchedInvoices) {
+          const total = invoiceTotals[key] ?? 0;
+          const paid = invoicePaid[key] ?? 0;
+          if (total < 0 || paid < 0) throw new Error("O histórico da fatura está inconsistente.");
+          if (paid > total) throw new Error("O pagamento excede o valor restante da fatura.");
+        }
+        transaction.update(creditCardDoc(uid, cardId), { limitUsedCents: nextUsed, invoiceTotalsCents: invoiceTotals, invoicePaidCents: invoicePaid, updatedAt: serverTimestamp() });
+      }
+      for (const op of ops) {
+        const id = op.kind === "set" ? op.tx.id : op.id;
+        if (op.kind === "delete") transaction.delete(txDoc(uid, id));
+        else if (op.kind === "update") transaction.update(txDoc(uid, id), { ...compact(op.fields), updatedAt: serverTimestamp() });
+        else {
+          const data = { ...op.tx } as Record<string, unknown>;
+          delete data.id;
+          transaction.set(txDoc(uid, id), { ...compact(data), createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        }
+      }
+    });
   },
 
   listRecurrences: (uid) =>
@@ -222,4 +284,36 @@ export const firestoreStore: DataStore = {
     transaction.set(transferRef, transfer);
   })),
   deleteAccountTransfer: (uid, id) => writeOptional(() => deleteDoc(transferDoc(uid, id))),
+  listCreditCards: async (uid) => {
+    const snap = await getDocs(creditCardCol(uid));
+    return snap.docs.map((item) => ({ id: item.id, ...item.data() } as CreditCard));
+  },
+  saveCreditCard: (uid, card) => writeOptional(() => runTransaction(db(), async (transaction) => {
+    const settingsRef = settingsDoc(uid);
+    const accountRef = accountDoc(uid, card.paymentAccountId);
+    const cardRef = creditCardDoc(uid, card.id);
+    const [settingsSnap, accountSnap, existingCardSnap] = await Promise.all([transaction.get(settingsRef), transaction.get(accountRef), transaction.get(cardRef)]);
+    if (!accountSnap.exists()) throw new Error("A conta de pagamento não existe mais.");
+    const previousId = settingsSnap.data()?.defaultCreditCardId;
+    if (card.isDefault && typeof previousId === "string" && previousId !== card.id) {
+      const previousRef = creditCardDoc(uid, previousId);
+      const previousSnap = await transaction.get(previousRef);
+      if (previousSnap.exists()) transaction.update(previousRef, { isDefault: false });
+    }
+    const existingData = existingCardSnap.data();
+    transaction.set(cardRef, {
+      ...card,
+      ...(typeof existingData?.limitUsedCents === "number" ? { limitUsedCents: existingData.limitUsedCents } : {}),
+      ...(existingData?.invoiceTotalsCents ? { invoiceTotalsCents: existingData.invoiceTotalsCents } : {}),
+      ...(existingData?.invoicePaidCents ? { invoicePaidCents: existingData.invoicePaidCents } : {}),
+    });
+    const nextDefault = card.isDefault ? card.id : previousId === card.id ? null : previousId ?? null;
+    transaction.set(settingsRef, { ...(settingsSnap.data() ?? { budgets: {} }), defaultCreditCardId: nextDefault, updatedAt: serverTimestamp() });
+  })),
+  deleteCreditCard: (uid, id) => writeOptional(() => runTransaction(db(), async (transaction) => {
+    const settingsRef = settingsDoc(uid);
+    const settingsSnap = await transaction.get(settingsRef);
+    transaction.delete(creditCardDoc(uid, id));
+    if (settingsSnap.data()?.defaultCreditCardId === id) transaction.set(settingsRef, { ...(settingsSnap.data() ?? { budgets: {} }), defaultCreditCardId: null, updatedAt: serverTimestamp() });
+  })),
 };

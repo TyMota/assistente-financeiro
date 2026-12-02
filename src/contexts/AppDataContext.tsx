@@ -22,12 +22,13 @@ import {
   type DeleteScope,
 } from "@/lib/transactions";
 import { listRecurrences } from "@/lib/recurrences";
-import type { AccountTransfer, Recurrence, Transaction, UserSettings } from "@/lib/types";
+import type { AccountTransfer, CreditCard, Recurrence, Transaction, UserSettings } from "@/lib/types";
 import { paidLine } from "@/lib/papiVoice";
 import { listCategories } from "@/lib/categories";
 import { setCategoryRegistry } from "@/lib/types";
 import { setAccountTypeRegistry, type AccountTypeOption, type FinancialAccount } from "@/lib/types";
 import { listAccounts, listAccountTransfers } from "@/lib/financialAccounts";
+import { listCreditCards } from "@/lib/creditCards";
 import { listAllTransactions } from "@/lib/transactions";
 import { listAccountTypes } from "@/lib/accountTypes";
 
@@ -186,6 +187,10 @@ export function useAccountTypes(): LoadState<AccountTypeOption[]> {
 
 export function useAccountTransfers(): LoadState<AccountTransfer[]> {
   return useLoad("account-transfers", listAccountTransfers, "Não consegui carregar suas transferências.");
+}
+
+export function useCreditCards(): LoadState<CreditCard[]> {
+  return useLoad("credit-cards", listCreditCards, "Não consegui carregar seus cartões.");
 }
 
 export function useAllTransactions(): LoadState<Transaction[]> {

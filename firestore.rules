@@ -22,6 +22,10 @@ service cloud.firestore {
       return data.accountId is string
         && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(data.accountId));
     }
+    function validCardLink(userId, data) {
+      return data.creditCardId is string
+        && exists(/databases/$(database)/documents/users/$(userId)/creditCards/$(data.creditCardId));
+    }
 
     // Cada usuário autenticado acessa somente os próprios lançamentos em users/{uid}/transactions
     match /users/{userId}/transactions/{transactionId} {
@@ -39,10 +43,20 @@ service cloud.firestore {
         && request.resource.data.date is string
         && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && request.resource.data.status in ['paid', 'pending']
-        && (validAccountLink(userId, request.resource.data)
+        && (!request.resource.data.keys().hasAny(['creditCardPayment'])
+          || (request.resource.data.creditCardPayment == true
+            && request.resource.data.type == 'expense'
+            && request.resource.data.category == 'credit_card_payment'
+            && request.resource.data.creditCardInvoiceKey is string
+            && validCardLink(userId, request.resource.data)))
+        && ((validAccountLink(userId, request.resource.data)
+            && (!request.resource.data.keys().hasAny(['creditCardId']) || request.resource.data.creditCardId == null || validCardLink(userId, request.resource.data)))
+          || (validCardLink(userId, request.resource.data)
+            && (!request.resource.data.keys().hasAny(['accountId']) || request.resource.data.accountId == null))
           || (request.method == 'update'
             && !resource.data.keys().hasAny(['accountId'])
-            && !request.resource.data.keys().hasAny(['accountId'])));
+            && !request.resource.data.keys().hasAny(['accountId'])
+            && !request.resource.data.keys().hasAny(['creditCardId'])));
     }
 
     // Lançamentos que se repetem todo mês
@@ -81,7 +95,10 @@ service cloud.firestore {
           || (request.resource.data.budgets is map && request.resource.data.budgets.size() <= 50))
         && (!request.resource.data.keys().hasAny(['defaultAccountId'])
           || request.resource.data.defaultAccountId == null
-          || request.resource.data.defaultAccountId is string);
+          || request.resource.data.defaultAccountId is string)
+        && (!request.resource.data.keys().hasAny(['defaultCreditCardId'])
+          || request.resource.data.defaultCreditCardId == null
+          || request.resource.data.defaultCreditCardId is string);
     }
 
     match /users/{userId}/categories/{categoryId} {
@@ -141,6 +158,32 @@ service cloud.firestore {
         && request.resource.data.date is string
         && request.resource.data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
         && request.resource.data.status in ['paid', 'pending'];
+    }
+
+    match /users/{userId}/creditCards/{cardId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasAll(['name', 'brand', 'icon', 'limitCents', 'closingDay', 'dueDay', 'paymentAccountId', 'isDefault'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 50
+        && request.resource.data.brand in ['Visa', 'Mastercard', 'Elo', 'American Express', 'Hipercard', 'Outra']
+        && request.resource.data.icon is string
+        && request.resource.data.limitCents is int
+        && request.resource.data.limitCents > 0
+        && (!request.resource.data.keys().hasAny(['limitUsedCents'])
+          || (request.resource.data.limitUsedCents is int && request.resource.data.limitUsedCents >= 0))
+        && (!request.resource.data.keys().hasAny(['invoiceTotalsCents']) || request.resource.data.invoiceTotalsCents is map)
+        && (!request.resource.data.keys().hasAny(['invoicePaidCents']) || request.resource.data.invoicePaidCents is map)
+        && request.resource.data.closingDay is int
+        && request.resource.data.closingDay >= 1
+        && request.resource.data.closingDay <= 31
+        && request.resource.data.dueDay is int
+        && request.resource.data.dueDay >= 1
+        && request.resource.data.dueDay <= 31
+        && request.resource.data.paymentAccountId is string
+        && exists(/databases/$(database)/documents/users/$(userId)/accounts/$(request.resource.data.paymentAccountId))
+        && request.resource.data.isDefault is bool;
     }
 
     // Bloqueia qualquer outro acesso por padrão

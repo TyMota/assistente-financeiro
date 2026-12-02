@@ -54,6 +54,8 @@ import {
   updateTransactionFields,
 } from "./transactions";
 import { getCategoryLabel, MAX_INSTALLMENTS, Transaction } from "./types";
+import { calculateCreditCardAvailableLimit, calculateCreditCardInvoices, listCreditCards } from "./creditCards";
+import { getStore } from "./store";
 
 /** Último lançamento da conversa, alvo de "na verdade foi 35", "em 3x", "apaga"... */
 export interface TrackedTransaction {
@@ -66,6 +68,7 @@ export interface TrackedTransaction {
   /** Data da compra (a 1ª parcela pode cair no mês seguinte) */
   baseDate: string;
   startsNextMonth: boolean;
+  creditCardId?: string;
 }
 
 export type PendingQuestion =
@@ -152,6 +155,7 @@ async function saveInstallments(
     description: target.description,
     totalCents: target.totalCents,
     category: target.category,
+    creditCardId: target.creditCardId,
     baseDate: target.baseDate,
     count,
     startsNextMonth,
@@ -193,6 +197,7 @@ function track(tx: Transaction): TrackedTransaction {
     totalCents: tx.amountCents,
     baseDate: tx.date,
     startsNextMonth: false,
+    creditCardId: tx.creditCardId,
   };
 }
 
@@ -479,7 +484,7 @@ const QUESTION =
   /\?|^(quanto|quanta|qual|quais|como|onde|cade|o que|oq|quando|mostra|me mostra|resumo|resume|ver|meu saldo|saldo|posso)\b/;
 
 async function answerQuestion(uid: string, norm: string): Promise<string | null> {
-  if (!QUESTION.test(norm)) return null;
+  if (!QUESTION.test(norm) && !/cartao|fatura/.test(norm)) return null;
   const today = getTodayDateString();
   const month = today.slice(0, 7);
   const all = await listTransactionsBetweenMonths(uid, shiftMonthKey(month, -3), shiftMonthKey(month, 1));
@@ -487,6 +492,17 @@ async function answerQuestion(uid: string, norm: string): Promise<string | null>
   const summary = calculateMonthSummary(current);
   const overdueBefore = findOverdueBefore(all, month);
   const { budgets } = await getSettings(uid);
+
+  if (/cartao|fatura|limite disponivel/.test(norm)) {
+    const [cards, cardTransactions] = await Promise.all([listCreditCards(uid), getStore().listAll(uid)]);
+    if (!cards.length) return "Você ainda não cadastrou cartão. Cadastre um na aba Cartões para eu consultar limites e faturas reais.";
+    return cards.map((card) => {
+      const available = calculateCreditCardAvailableLimit(card, cardTransactions);
+      const due = calculateCreditCardInvoices(card, cardTransactions).filter((invoice) => invoice.remainingCents > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 2);
+      const bills = due.length ? due.map((invoice) => `${brl(invoice.remainingCents)} vence ${formatDayLabel(invoice.dueDate).toLowerCase()} (${invoice.status === "overdue" ? "vencida" : invoice.status === "open" ? "aberta" : "fechada"})`).join("; ") : "sem fatura pendente";
+      return `• ${card.name} (${card.brand}): disponível ${brl(available)}; ${bills}.`;
+    }).join("\n");
+  }
 
   if (/posso gastar|da pra gastar|sobra por dia|gastar por dia|posso comprar/.test(norm)) {
     const allowance = calculateDailyAllowance(summary, month, overdueBefore);
@@ -500,17 +516,25 @@ async function answerQuestion(uid: string, norm: string): Promise<string | null>
 
   if (/vence|vencer|a pagar|pendente|atrasad|contas|boletos/.test(norm)) {
     const overdue = all.filter((t) => isConventionalTransaction(t) && t.type === "expense" && t.status === "pending" && t.date < today);
-    const soon = findDueSoon(all, /semana/.test(norm) ? 7 : 15);
-    if (overdue.length + soon.length === 0) {
+    const days = /semana/.test(norm) ? 7 : 15;
+    const until = shiftDays(today, days);
+    const soon = findDueSoon(all, days);
+    const [cards, cardTransactions] = await Promise.all([listCreditCards(uid), getStore().listAll(uid)]);
+    const cardInvoices = cards.flatMap((card) => calculateCreditCardInvoices(card, cardTransactions).filter((invoice) => invoice.remainingCents > 0));
+    const overdueCards = cardInvoices.filter((invoice) => invoice.dueDate < today);
+    const soonCards = cardInvoices.filter((invoice) => invoice.dueDate >= today && invoice.dueDate <= until);
+    if (overdue.length + soon.length + overdueCards.length + soonCards.length === 0) {
       return "Nada atrasado e nada vencendo nos próximos dias. Desconfie.";
     }
     const line = (t: Transaction) => `• ${t.description}: ${brl(t.amountCents)} (${formatDayLabel(t.date).toLowerCase()})`;
     return [
       overdue.length ? `🔥 Atrasado, ${brl(sum(overdue))}:` : "",
       ...overdue.slice(0, 5).map(line),
+      ...overdueCards.map((invoice) => `• Fatura ${cards.find((card) => card.id === invoice.cardId)?.name ?? "cartão"}: ${brl(invoice.remainingCents)} (${formatDayLabel(invoice.dueDate).toLowerCase()})`),
       overdue.length > 5 ? `• e mais ${overdue.length - 5}` : "",
       soon.length ? `📅 Vem aí, ${brl(sum(soon))}:` : "",
       ...soon.slice(0, 6).map(line),
+      ...soonCards.map((invoice) => `• Fatura ${cards.find((card) => card.id === invoice.cardId)?.name ?? "cartão"}: ${brl(invoice.remainingCents)} (${formatDayLabel(invoice.dueDate).toLowerCase()})`),
       soon.length > 6 ? `• e mais ${soon.length - 6}` : "",
     ]
       .filter(Boolean)
@@ -542,7 +566,7 @@ async function answerQuestion(uid: string, norm: string): Promise<string | null>
   }
 
   if (/gastei|gasto|gastos|torrei|paguei|despesa|foi embora|foi parar/.test(norm)) {
-    const paid = inPeriod.filter((t) => t.type === "expense" && t.status === "paid");
+    const paid = inPeriod.filter((t) => isConventionalTransaction(t) && t.type === "expense" && t.status === "paid");
     if (/onde|mais|maior/.test(norm)) {
       const top = calculateMonthSummary(paid).expenseByCategory.slice(0, 3);
       if (!top.length) return `Nenhum gasto pago ${period.label}. Aonde! Conte direito.`;

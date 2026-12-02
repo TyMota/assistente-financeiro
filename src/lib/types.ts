@@ -28,6 +28,22 @@ export interface AccountTransfer {
   fromAccountName?: string;
   toAccountName?: string;
 }
+export type CreditCardBrand = "Visa" | "Mastercard" | "Elo" | "American Express" | "Hipercard" | "Outra";
+export interface CreditCard {
+  id: string;
+  name: string;
+  brand: CreditCardBrand;
+  icon: string;
+  limitCents: number;
+  closingDay: number;
+  dueDay: number;
+  paymentAccountId: string;
+  isDefault: boolean;
+  limitUsedCents?: number;
+  invoiceTotalsCents?: Record<string, number>;
+  invoicePaidCents?: Record<string, number>;
+  archived?: boolean;
+}
 export const FINANCIAL_ACCOUNT_TYPES: ReadonlyArray<AccountTypeOption> = [
   { id: "checking", label: "Conta corrente", color: "#2563eb", icon: "Landmark" },
   { id: "cash", label: "Carteira", color: "#059669", icon: "Wallet" },
@@ -76,6 +92,7 @@ export function getCategoriesByType(type: TransactionType): CategoryOption[] {
 }
 
 export function getCategoryLabel(categoryId: string): string {
+  if (categoryId === "credit_card_payment") return "Pagamento de fatura";
   return getAllCategories().find((c) => c.id === categoryId)?.label ?? categoryId;
 }
 
@@ -88,6 +105,11 @@ export interface Transaction {
   category: string;
   /** Ausente nos registros legados; novas movimentações sempre exigem conta. */
   accountId?: string;
+  /** Compra no cartão: despesa de relatório que não debita a conta bancária. */
+  creditCardId?: string;
+  /** Pagamento de fatura: débito bancário excluído das despesas para evitar duplicidade. */
+  creditCardPayment?: boolean;
+  creditCardInvoiceKey?: string;
   /** Data no formato ISO YYYY-MM-DD */
   date: string;
   status: TransactionStatus;
@@ -106,9 +128,9 @@ export type TransactionInput = Omit<Transaction, "id">;
 export type TransactionFields = Partial<
   Pick<
     Transaction,
-    "description" | "amountCents" | "type" | "category" | "date" | "status" | "accountId"
+    "description" | "amountCents" | "type" | "category" | "date" | "status"
   >
->;
+> & { accountId?: string | null; creditCardId?: string | null; creditCardInvoiceKey?: string | null };
 
 /** Modelo de um lançamento que se repete todo mês */
 export interface Recurrence {
@@ -132,6 +154,7 @@ export type RecurrenceInput = Omit<Recurrence, "id" | "skippedMonths">;
 export interface UserSettings {
   /** Teto mensal por categoria de despesa, em centavos */
   budgets: Record<string, number>;
+  defaultCreditCardId?: string | null;
 }
 
 export const MAX_INSTALLMENTS = 48;

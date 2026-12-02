@@ -1,5 +1,5 @@
 import { compact, toRecurrence, toSettings, toTransaction } from "./sanitize";
-import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type FinancialAccount, type Recurrence, type Transaction, type UserSettings } from "../types";
+import { CATEGORIES, type AccountTypeOption, type AccountTransfer, type CategoryOption, type CreditCard, type FinancialAccount, type Recurrence, type Transaction, type UserSettings } from "../types";
 import type { DataStore } from "./types";
 
 const STORAGE_KEY = "papi-local-data-v1";
@@ -12,6 +12,7 @@ interface LocalData {
   accounts: Record<string, FinancialAccount>;
   accountTypes: Record<string, AccountTypeOption>;
   accountTransfers: Record<string, AccountTransfer>;
+  creditCards: Record<string, CreditCard>;
 }
 
 function read(): LocalData {
@@ -23,6 +24,7 @@ function read(): LocalData {
     accounts: {},
     accountTypes: {},
     accountTransfers: {},
+    creditCards: {},
   };
   const raw = window.localStorage.getItem(STORAGE_KEY);
   if (!raw) return empty;
@@ -35,6 +37,7 @@ function read(): LocalData {
       accounts?: Record<string, FinancialAccount>;
       accountTypes?: Record<string, AccountTypeOption>;
       accountTransfers?: Record<string, AccountTransfer>;
+      creditCards?: Record<string, CreditCard>;
     };
     return {
       transactions: Object.fromEntries(
@@ -54,6 +57,7 @@ function read(): LocalData {
       accounts: parsed.accounts ?? {},
       accountTypes: parsed.accountTypes ?? {},
       accountTransfers: parsed.accountTransfers ?? {},
+      creditCards: parsed.creditCards ?? {},
     };
   } catch {
     // Nunca sobrescreve em silêncio: preserva o conteúdo ilegível para resgate
@@ -104,7 +108,14 @@ export const localStore: DataStore = {
       } else if (op.kind === "update") {
         const current = data.transactions[op.id];
         if (!current) throw new Error("Lançamento não encontrado.");
-        data.transactions[op.id] = { ...current, ...compact(op.fields) };
+        const next: Transaction = {
+          ...current,
+          ...compact(op.fields),
+          accountId: op.fields.accountId === null ? undefined : op.fields.accountId ?? current.accountId,
+          creditCardId: op.fields.creditCardId === null ? undefined : op.fields.creditCardId ?? current.creditCardId,
+          creditCardInvoiceKey: op.fields.creditCardInvoiceKey === null ? undefined : op.fields.creditCardInvoiceKey ?? current.creditCardInvoiceKey,
+        };
+        data.transactions[op.id] = next;
       } else {
         data.transactions[op.tx.id] = op.tx;
       }
@@ -159,6 +170,9 @@ export const localStore: DataStore = {
   async saveAccountTransfer(_uid, transfer) { const data = read(); data.accountTransfers[transfer.id] = transfer; write(data); },
   async saveAccountTransferAtomically(_uid, transfer) { const data = read(); data.accountTransfers[transfer.id] = transfer; write(data); },
   async deleteAccountTransfer(_uid, id) { const data = read(); delete data.accountTransfers[id]; write(data); },
+  listCreditCards: async () => Object.values(read().creditCards),
+  async saveCreditCard(_uid, card) { const data = read(); if (card.isDefault) for (const item of Object.values(data.creditCards)) item.isDefault = false; data.creditCards[card.id] = card; write(data); },
+  async deleteCreditCard(_uid, id) { const data = read(); delete data.creditCards[id]; if (data.settings.defaultCreditCardId === id) data.settings.defaultCreditCardId = null; write(data); },
 };
 
 export function clearLocalData(): void {

@@ -6,6 +6,7 @@ import {
 } from "../conversationEngine";
 import { getSettings } from "../settings";
 import { listRecurrences, updateRecurrence } from "../recurrences";
+import { getStore } from "../store";
 import {
   deleteTransaction,
   listAllTransactions,
@@ -23,7 +24,7 @@ async function say(rawText: string) {
 }
 const all = () => listAllTransactions(UID);
 
-beforeEach(() => {
+beforeEach(async () => {
   const map = new Map<string, string>();
   vi.stubGlobal("window", {
     localStorage: {
@@ -33,6 +34,7 @@ beforeEach(() => {
     },
   });
   vi.useFakeTimers({ now: new Date(2026, 11, 10, 12), toFake: ["Date"] });
+  await getStore().saveAccount(UID, { id: "test-account", name: "Conta de teste", icon: "Wallet", initialBalanceCents: 10_000_000, type: "checking", isDefault: true });
   state = INITIAL_CONVERSATION;
 });
 afterEach(() => {

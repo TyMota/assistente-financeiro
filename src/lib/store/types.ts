@@ -4,6 +4,7 @@ import type {
   FinancialAccount,
   AccountTypeOption,
   AccountTransfer,
+  CreditCard,
   Transaction,
   TransactionFields,
   UserSettings,
@@ -50,4 +51,7 @@ export interface DataStore {
   saveAccountTransfer(uid: string, transfer: AccountTransfer): Promise<void>;
   saveAccountTransferAtomically(uid: string, transfer: AccountTransfer): Promise<void>;
   deleteAccountTransfer(uid: string, id: string): Promise<void>;
+  listCreditCards(uid: string): Promise<CreditCard[]>;
+  saveCreditCard(uid: string, card: CreditCard): Promise<void>;
+  deleteCreditCard(uid: string, id: string): Promise<void>;
 }

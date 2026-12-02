@@ -12,7 +12,7 @@ import { CHAOS_STICKER, Sticker } from "@/components/Papi";
 import { EmptyState, ErrorState, LoadingState } from "@/components/States";
 import { TransactionItem } from "@/components/TransactionItem";
 import { Meter, SectionTitle } from "@/components/ui";
-import { useAccountTransfers, useAccounts, useAllTransactions, useAppData, useSettings, useTransactionActions, useTransactions } from "@/contexts/AppDataContext";
+import { useAccountTransfers, useAccounts, useAllTransactions, useAppData, useCreditCards, useSettings, useTransactionActions, useTransactions } from "@/contexts/AppDataContext";
 import { getCategoryVisual } from "@/lib/categoryMeta";
 import {
   calculateBudgets,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/finance";
 import { getCurrentMonthKey, getTodayDateString, shiftMonthKey } from "@/lib/format";
 import { allowanceLine, budgetLine, CHAOS_COPY, chaosLine, greeting } from "@/lib/papiVoice";
+import { calculateCreditCardAvailableLimit, calculateCreditCardInvoices } from "@/lib/creditCards";
 
 function BalanceCard({ summary }: { summary: MonthSummary }) {
   const { money } = useAppData();
@@ -144,6 +145,7 @@ function DashboardContent() {
   const accounts = useAccounts();
   const allTransactions = useAllTransactions();
   const transfers = useAccountTransfers();
+  const creditCards = useCreditCards();
   const { data: settings } = useSettings();
   const { busyId, toggleStatus } = useTransactionActions();
   const [hello, setHello] = useState("");
@@ -187,6 +189,7 @@ function DashboardContent() {
           ) : (
             <>
                 {accounts.data && allTransactions.data && transfers.data ? <AccountBalanceSummary accounts={accounts.data} transactions={allTransactions.data} transfers={transfers.data} /> : null}
+                {creditCards.data?.length && allTransactions.data ? <section className="card p-4"><SectionTitle action={<Link href="/cartoes" className="text-sm font-bold text-good">Ver cartões</Link>}>Cartões de crédito</SectionTitle><ul className="divide-y-2 divide-hair">{creditCards.data.map((card) => { const available = calculateCreditCardAvailableLimit(card, allTransactions.data!); const nextInvoice = calculateCreditCardInvoices(card, allTransactions.data!).filter((invoice) => invoice.remainingCents > 0).sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0]; return <li key={card.id} className="flex items-center gap-3 py-2 text-sm"><span className="min-w-0 flex-1 truncate font-bold">{card.name} · {card.brand}{card.archived ? " · Arquivado" : ""}</span><span className="text-right"><strong className="block tabular-nums">{money(available)}</strong><span className="text-xs text-ink-2">disponível{nextInvoice ? ` · fatura ${money(nextInvoice.remainingCents)}` : ""}</span></span></li>; })}</ul></section> : null}
                 <BalanceCard summary={view.summary} />
                 {view.allowance && view.month.length > 0 ? (
                   <AllowanceCard allowance={view.allowance} summary={view.summary} />

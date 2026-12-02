@@ -8,7 +8,9 @@ import { getStore, type WriteOp } from "./store";
 import { ensureRecurrences, skipRecurrenceMonth } from "./recurrences";
 import { isCategoryType } from "./categories";
 import { resolveAccountId } from "./financialAccounts";
+import { assertCreditCardPurchaseChangesCovered, calculateCreditCardAvailableLimit, getInvoiceKey } from "./creditCards";
 import {
+  CreditCard,
   MAX_INSTALLMENTS,
   Transaction,
   TransactionFields,
@@ -64,10 +66,19 @@ export async function createTransaction(
   assertValidTransaction(input);
   const store = getStore();
   if (!isCategoryType(input.type, input.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo do lançamento.");
-  const accountId = await resolveAccountId(uid, input.accountId);
+  let accountId: string | undefined;
+  let selectedCard: CreditCard | undefined;
+  if (input.creditCardId) {
+    if (input.type !== "expense") throw new Error("Cartão de crédito só pode ser usado em despesas.");
+    selectedCard = (await store.listCreditCards(uid)).find((item) => item.id === input.creditCardId && !item.archived);
+    if (!selectedCard) throw new Error("Escolha um cartão válido.");
+    if (calculateCreditCardAvailableLimit(selectedCard, await store.listAll(uid)) < input.amountCents) throw new Error("O valor excede o limite disponível do cartão.");
+  } else accountId = await resolveAccountId(uid, input.accountId);
   const tx: Transaction = {
     ...input,
     accountId,
+    ...(selectedCard ? { creditCardInvoiceKey: getInvoiceKey(selectedCard, input.date) } : {}),
+    ...(input.creditCardId ? { status: input.date <= getTodayDateString() ? "paid" : "pending" } : {}),
     description: input.description.trim(),
     id: store.newId(uid),
   };
@@ -80,6 +91,7 @@ export interface InstallmentParams {
   totalCents: number;
   category: string;
   accountId?: string;
+  creditCardId?: string;
   baseDate: string;
   count: number;
   startsNextMonth?: boolean;
@@ -118,6 +130,7 @@ export function buildInstallments(
       type: "expense",
       category: params.category,
       accountId: params.accountId,
+      ...(params.creditCardId ? { creditCardId: params.creditCardId } : {}),
       date,
       // Parcela com data passada já foi cobrada; futura ainda vai doer
       status: date <= today ? (params.firstStatus ?? "paid") : "pending",
@@ -152,10 +165,21 @@ export async function createInstallmentTransactions(
 
   const store = getStore();
   if (!isCategoryType("expense", params.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria de despesa.");
-  params = { ...params, accountId: await resolveAccountId(uid, params.accountId) };
+  let selectedCard: CreditCard | undefined;
+  if (params.creditCardId) {
+    selectedCard = (await store.listCreditCards(uid)).find((item) => item.id === params.creditCardId && !item.archived);
+    if (!selectedCard) throw new Error("Escolha um cartão válido.");
+    const existing = await store.listAll(uid);
+    const replacing = existing.filter((tx) => tx.creditCardId === selectedCard!.id && (tx.id === params.replaceSingleId || (params.replaceGroupId && tx.installmentGroupId === params.replaceGroupId))).reduce((sum, tx) => sum + tx.amountCents, 0);
+    if (calculateCreditCardAvailableLimit(selectedCard, existing) + replacing < params.totalCents) throw new Error("O valor total excede o limite disponível do cartão.");
+    params = { ...params, accountId: undefined };
+  } else params = { ...params, accountId: await resolveAccountId(uid, params.accountId) };
   const ops: WriteOp[] = [];
+  const replacingTransactions: Transaction[] = [];
 
   if (params.replaceSingleId) {
+    const single = await store.get(uid, params.replaceSingleId);
+    if (single) replacingTransactions.push(single);
     ops.push({ kind: "delete", id: params.replaceSingleId });
   }
   if (params.replaceGroupId) {
@@ -164,16 +188,22 @@ export async function createInstallmentTransactions(
       "installmentGroupId",
       params.replaceGroupId,
     );
+    replacingTransactions.push(...existing);
     ops.push(...existing.map((t): WriteOp => ({ kind: "delete", id: t.id })));
   }
 
   const groupId = store.newId(uid);
-  const transactions = buildInstallments(
+  let transactions = buildInstallments(
     params,
     groupId,
     () => store.newId(uid),
     getTodayDateString(),
   );
+  if (selectedCard) transactions = transactions.map((tx) => ({ ...tx, creditCardInvoiceKey: getInvoiceKey(selectedCard!, tx.date) }));
+  if (replacingTransactions.some((tx) => tx.creditCardId) || transactions.some((tx) => tx.creditCardId)) {
+    const [cards, all] = await Promise.all([store.listCreditCards(uid), store.listAll(uid)]);
+    assertCreditCardPurchaseChangesCovered(cards, all, replacingTransactions, transactions);
+  }
   ops.push(...transactions.map((tx): WriteOp => ({ kind: "set", tx })));
 
   await store.commit(uid, ops);
@@ -187,11 +217,17 @@ export async function updateTransactionFields(
 ): Promise<void> {
   const store = getStore();
   let current: Transaction | null = null;
-  if (fields.category || fields.status !== undefined) current = await store.get(uid, id);
+  if (fields.category || fields.status !== undefined || fields.amountCents !== undefined || fields.creditCardId !== undefined) current = await store.get(uid, id);
   if (fields.category && current) {
     if (!isCategoryType(fields.type ?? current.type, fields.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo do lançamento.");
   }
-  if (current && !current.accountId && (fields.category !== undefined || fields.status !== undefined)) fields = { ...fields, accountId: await resolveAccountId(uid) };
+  if (current?.creditCardPayment) throw new Error("O pagamento da fatura deve ser estornado pelo histórico do cartão.");
+  if (current && !current.accountId && !current.creditCardId && !current.creditCardPayment && !fields.creditCardId && fields.accountId !== null && (fields.category !== undefined || fields.status !== undefined)) fields = { ...fields, accountId: await resolveAccountId(uid) };
+  if (current && (current.creditCardId || fields.creditCardId) && !current.creditCardPayment && (fields.amountCents !== undefined || fields.date !== undefined || fields.creditCardId !== undefined)) {
+    const [cards, all] = await Promise.all([store.listCreditCards(uid), store.listAll(uid)]);
+    const next = { ...current, ...fields, accountId: fields.accountId === null ? undefined : fields.accountId ?? current.accountId, creditCardId: fields.creditCardId === null ? undefined : fields.creditCardId ?? current.creditCardId } as Transaction;
+    assertCreditCardPurchaseChangesCovered(cards, all, [current], [next]);
+  }
   await store.commit(uid, [{ kind: "update", id, fields }]);
 }
 
@@ -201,17 +237,30 @@ export async function updateTransaction(
   input: TransactionInput,
 ): Promise<void> {
   assertValidTransaction(input);
-  if (!isCategoryType(input.type, input.category, await getStore().listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo do lançamento.");
-  const accountId = await resolveAccountId(uid, input.accountId);
-  const { description, amountCents, type, category, date, status } = input;
+  const store = getStore();
+  const current = await store.get(uid, id);
+  if (current?.creditCardPayment) throw new Error("Pagamentos de fatura não podem ser editados como despesas comuns.");
+  if (!isCategoryType(input.type, input.category, await store.listCategories(uid))) throw new Error("Escolha uma categoria do mesmo tipo do lançamento.");
+  let accountId: string | undefined;
+  let selectedCard: CreditCard | undefined;
+  if (input.creditCardId) {
+    selectedCard = (await store.listCreditCards(uid)).find((item) => item.id === input.creditCardId);
+    if (input.type !== "expense" || !selectedCard || (selectedCard.archived && current?.creditCardId !== selectedCard.id)) throw new Error("Escolha um cartão válido para a despesa.");
+    const used = await store.listAll(uid);
+    const available = calculateCreditCardAvailableLimit(selectedCard, used) + (current?.creditCardId === selectedCard.id && !current.creditCardPayment ? current.amountCents : 0);
+    if (available < input.amountCents) throw new Error("O valor excede o limite disponível do cartão.");
+  } else accountId = await resolveAccountId(uid, input.accountId);
+  const { description, amountCents, type, category, date, status, creditCardId } = input;
   await updateTransactionFields(uid, id, {
     description: description.trim(),
     amountCents,
     type,
     category,
-    accountId,
+    accountId: input.creditCardId ? null : accountId,
+    creditCardId: creditCardId ?? null,
+    creditCardInvoiceKey: selectedCard ? getInvoiceKey(selectedCard, date) : null,
     date,
-    status,
+    status: creditCardId ? (date <= getTodayDateString() ? "paid" : "pending") : status,
   });
 }
 
@@ -223,10 +272,10 @@ export async function updateInstallmentGroupCategory(
   const store = getStore();
   const items = await store.listByField(uid, "installmentGroupId", groupId);
   if (!isCategoryType("expense", category, await store.listCategories(uid))) throw new Error("Escolha uma categoria de despesa.");
-  const accountId = items.some((item) => !item.accountId) ? await resolveAccountId(uid) : undefined;
+  const accountId = items.some((item) => !item.accountId && !item.creditCardId) ? await resolveAccountId(uid) : undefined;
   await store.commit(
     uid,
-    items.map((t): WriteOp => ({ kind: "update", id: t.id, fields: { category, accountId: t.accountId ?? accountId } })),
+    items.map((t): WriteOp => ({ kind: "update", id: t.id, fields: { category, ...(t.creditCardId ? {} : { accountId: t.accountId ?? accountId }) } })),
   );
 }
 
@@ -266,6 +315,11 @@ export async function deleteTransaction(
         : group.filter(
             (t) => (t.installmentIndex ?? 0) >= (tx.installmentIndex ?? 0),
           );
+  }
+
+  if (targets.some((item) => item.creditCardId && !item.creditCardPayment)) {
+    const [cards, all] = await Promise.all([store.listCreditCards(uid), store.listAll(uid)]);
+    assertCreditCardPurchaseChangesCovered(cards, all, targets);
   }
 
   // Antes de apagar: sem isso a recorrência recriaria o lançamento

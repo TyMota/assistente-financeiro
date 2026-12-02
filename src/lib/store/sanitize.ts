@@ -24,6 +24,9 @@ export function toTransaction(id: string, data: Raw): Transaction {
     tx.totalPurchaseCents = data.totalPurchaseCents;
   if (typeof data.recurrenceId === "string") tx.recurrenceId = data.recurrenceId;
   if (typeof data.accountId === "string") tx.accountId = data.accountId;
+  if (typeof data.creditCardId === "string") tx.creditCardId = data.creditCardId;
+  if (data.creditCardPayment === true) tx.creditCardPayment = true;
+  if (typeof data.creditCardInvoiceKey === "string") tx.creditCardInvoiceKey = data.creditCardInvoiceKey;
   return tx;
 }
 
@@ -56,7 +59,12 @@ export function toSettings(data: Raw | null | undefined): UserSettings {
       }
     }
   }
-  return { budgets };
+  return {
+    budgets,
+    ...(typeof data?.defaultCreditCardId === "string" || data?.defaultCreditCardId === null
+      ? { defaultCreditCardId: data.defaultCreditCardId }
+      : {}),
+  };
 }
 
 /** Remove chaves undefined: o Firestore as rejeita. */

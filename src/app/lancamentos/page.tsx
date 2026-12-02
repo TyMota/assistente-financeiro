@@ -98,8 +98,8 @@ function TransactionsContent() {
           <button
             type="button"
             className="chip"
-            disabled={filtered.length === 0}
-            onClick={() => downloadCsv(filtered, `papi-${monthKey}.csv`)}
+            disabled={filtered.filter((tx) => !tx.creditCardPayment).length === 0}
+            onClick={() => downloadCsv(filtered.filter((tx) => !tx.creditCardPayment), `papi-${monthKey}.csv`)}
           >
             <Download className="h-4 w-4" aria-hidden />
             Exportar CSV

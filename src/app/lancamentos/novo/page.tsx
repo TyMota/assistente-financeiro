@@ -36,6 +36,7 @@ function NewTransactionContent() {
         totalCents: input.amountCents,
         category: input.category,
         accountId: input.accountId,
+        creditCardId: input.creditCardId,
         baseDate: input.date,
         count: plan.count,
         startsNextMonth: plan.startsNextMonth,

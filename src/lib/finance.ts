@@ -11,12 +11,12 @@ export function isInvestmentTransaction(transaction: Pick<Transaction, "category
   return transaction.category === INVESTMENT_CATEGORY_ID;
 }
 
-export function isConventionalTransaction(transaction: Pick<Transaction, "category">): boolean {
-  return !isInvestmentTransaction(transaction);
+export function isConventionalTransaction(transaction: Pick<Transaction, "category"> & Partial<Pick<Transaction, "creditCardPayment">>): boolean {
+  return !isInvestmentTransaction(transaction) && transaction.creditCardPayment !== true;
 }
 
 export function isBudgetCategory(categoryId: string): boolean {
-  return categoryId !== INVESTMENT_CATEGORY_ID;
+  return categoryId !== INVESTMENT_CATEGORY_ID && categoryId !== "credit_card_payment";
 }
 
 /** Saldo atual: inicial mais transações liquidadas vinculadas à conta. */
@@ -309,7 +309,7 @@ export function buildMonthlySeries(
     ]),
   );
   for (const tx of transactions) {
-    if (isInvestmentTransaction(tx)) continue;
+    if (!isConventionalTransaction(tx)) continue;
     const point = points.get(tx.date.slice(0, 7));
     if (!point) continue;
     if (tx.type === "income") point.incomeCents += tx.amountCents;
@@ -337,7 +337,7 @@ export function buildCumulativeExpenses(
         : total;
   const perDay = new Array<number>(total).fill(0);
   for (const tx of transactions) {
-    if (!isInvestmentTransaction(tx) && tx.type === "expense" && tx.date.startsWith(monthKey)) {
+    if (isConventionalTransaction(tx) && tx.type === "expense" && tx.date.startsWith(monthKey)) {
       perDay[Number(tx.date.slice(8)) - 1] += tx.amountCents;
     }
   }
