@@ -14,8 +14,12 @@ describe("carteira de investimentos", () => {
     expect(calculatePosition(operations, "a")).toEqual({ quantity: 15, costCents: 52500, averagePriceCents: 3500, realizedCents: 7500 });
   });
   it("calcula totais e resultado não realizado por ativo", () => {
-    const assets: InvestmentAsset[] = [{ id: "a", ticker: "PETR4", name: "Petrobras", type: "stock", quantity: 15, averagePriceCents: 3500, acquiredAt: "2026-01-01", quotePriceCents: 4000 }];
+    const assets: InvestmentAsset[] = [{ id: "a", ticker: "PETR4", name: "Petrobras", type: "stock", quantity: 15, averagePriceCents: 3500, acquiredAt: "2026-01-01", quotePriceCents: 4000, quoteStatus: "delayed", quoteUpdatedAt: new Date().toISOString() }];
     expect(summarizePortfolio(assets)).toMatchObject({ investedCents: 52500, currentCents: 60000, rows: [{ profitCents: 7500 }] });
+  });
+  it("não usa a última cotação armazenada como valor atual quando a atualização falha", () => {
+    const assets: InvestmentAsset[] = [{ id: "a", ticker: "PETR4", name: "Petrobras", type: "stock", quantity: 15, averagePriceCents: 3500, acquiredAt: "2026-01-01", quotePriceCents: 4000, quoteUpdatedAt: "2026-01-02T12:00:00.000Z", quoteStatus: "unavailable" }];
+    expect(summarizePortfolio(assets)).toMatchObject({ pricedAssets: 0, currentCents: 0, rows: [{ currentCents: null, profitCents: null }] });
   });
   it("debita compra do caixa sem contar em despesas e inclui posições no patrimônio", () => {
     const accounts: FinancialAccount[] = [{ id: "cash", name: "Conta", type: "checking", icon: "Wallet", initialBalanceCents: 100000, isDefault: true }];

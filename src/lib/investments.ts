@@ -2,11 +2,12 @@ import { getStore } from "./store";
 import type { InvestmentAsset, InvestmentOperation, InvestmentDividend } from "./types";
 import { isValidDateString } from "./format";
 import { calculateAccountBalance } from "./finance";
+import { isPortfolioQuoteFresh } from "./portfolioQuotes";
 
 export function summarizePortfolio(assets: InvestmentAsset[]) {
   const rows = assets.map((asset) => {
     const invested = Math.round(asset.quantity * asset.averagePriceCents);
-    const current = asset.quotePriceCents == null ? null : Math.round(asset.quantity * asset.quotePriceCents);
+    const current = asset.quotePriceCents == null || asset.quoteStatus !== "delayed" || !isPortfolioQuoteFresh(asset.quoteUpdatedAt) ? null : Math.round(asset.quantity * asset.quotePriceCents);
     return { ...asset, investedCents: invested, currentCents: current, profitCents: current == null ? null : current - invested };
   });
   return { rows, investedCents: rows.reduce((sum, item) => sum + item.investedCents, 0), currentCents: rows.reduce((sum, item) => sum + (item.currentCents ?? 0), 0), pricedAssets: rows.filter((item) => item.currentCents != null).length };
@@ -73,7 +74,6 @@ export async function updateInvestmentOperation(uid: string, operationId: string
   const asset = (await store.listInvestmentAssets(uid)).find((item) => item.id === input.assetId); if (!asset) throw new Error("Ativo não encontrado.");
   const replacement: InvestmentOperation = { ...input, id: previous.id, ticker: asset.ticker, cashTransactionId: previous.cashTransactionId };
   const nextOperations = [...operations.filter((item) => item.id !== previous.id), replacement];
-  const position = calculatePosition(nextOperations, asset.id);
   const amountCents = Math.round(input.quantity * input.unitPriceCents);
   const account = (await store.listAccounts(uid)).find((item) => item.id === input.accountId); if (!account) throw new Error("Selecione uma conta válida.");
   if (input.type === "buy" && input.date <= new Date().toISOString().slice(0, 10)) {
@@ -81,8 +81,16 @@ export async function updateInvestmentOperation(uid: string, operationId: string
     if (calculateAccountBalance(account, txs, await store.listAccountTransfers(uid)) < amountCents) throw new Error("Saldo insuficiente na conta selecionada.");
   }
   const cashTx = { id: previous.cashTransactionId, description: `${input.type === "buy" ? "Compra" : "Venda"} ${asset.ticker}`, amountCents, type: input.type === "buy" ? "expense" as const : "income" as const, category: "investment", date: input.date, status: input.date <= new Date().toISOString().slice(0, 10) ? "paid" as const : "pending" as const, accountId: input.accountId, investmentCashImpact: true };
-  const updatedAsset = { ...asset, quantity: position.quantity, averagePriceCents: position.averagePriceCents, acquiredAt: nextOperations.filter((item) => item.assetId === asset.id && item.type === "buy").map((item) => item.date).sort()[0] ?? asset.acquiredAt };
-  await store.saveInvestmentBundle(uid, replacement, updatedAsset, cashTx);
+  const affectedIds = new Set([asset.id, previous.assetId]);
+  const allAssets = await store.listInvestmentAssets(uid);
+  const updatedAssets = [...affectedIds].map((id) => {
+    const currentAsset = allAssets.find((item) => item.id === id);
+    if (!currentAsset) throw new Error("Ativo não encontrado.");
+    const nextPosition = calculatePosition(nextOperations, id);
+    return { ...currentAsset, quantity: nextPosition.quantity, averagePriceCents: nextPosition.averagePriceCents,
+      acquiredAt: nextOperations.filter((item) => item.assetId === id && item.type === "buy").map((item) => item.date).sort()[0] ?? currentAsset.acquiredAt };
+  });
+  await store.saveInvestmentBundle(uid, replacement, updatedAssets, cashTx);
 }
 
 export async function addInvestmentAsset(uid: string, asset: Omit<InvestmentAsset, "id" | "quantity" | "averagePriceCents">) {

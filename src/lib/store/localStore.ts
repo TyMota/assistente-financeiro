@@ -190,7 +190,7 @@ export const localStore: DataStore = {
   listInvestmentDividends: async () => Object.values(read().investmentDividends),
   async saveInvestmentDividend(_uid, item) { const data = read(); data.investmentDividends[item.id] = item; write(data); },
   async deleteInvestmentDividend(_uid, id) { const data = read(); delete data.investmentDividends[id]; write(data); },
-  async saveInvestmentBundle(_uid, operation, asset, cashTx) { const data = read(); data.investmentOperations[operation.id] = operation; data.investmentAssets[asset.id] = asset; data.transactions[cashTx.id] = cashTx; write(data); },
+  async saveInvestmentBundle(_uid, operation, assets, cashTx) { const data = read(); data.investmentOperations[operation.id] = operation; for (const asset of Array.isArray(assets) ? assets : [assets]) data.investmentAssets[asset.id] = asset; data.transactions[cashTx.id] = cashTx; write(data); },
   async deleteInvestmentBundle(_uid, operationId, cashTransactionId, asset) { const data = read(); delete data.investmentOperations[operationId]; delete data.transactions[cashTransactionId]; data.investmentAssets[asset.id] = asset; write(data); },
   async saveInvestmentDividendBundle(_uid, dividend, cashTx) { const data = read(); data.investmentDividends[dividend.id] = dividend; data.transactions[cashTx.id] = cashTx; write(data); },
 };

@@ -6,6 +6,7 @@ import { useAppData } from "@/contexts/AppDataContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { calculateAvailableBalance, calculateNetWorth } from "@/lib/finance";
 import { getStore } from "@/lib/store";
+import { isPortfolioQuoteFresh } from "@/lib/portfolioQuotes";
 import type { AccountTransfer, FinancialAccount, Transaction } from "@/lib/types";
 
 export function AccountBalanceSummary({ accounts, transactions, transfers }: { accounts: FinancialAccount[]; transactions: Transaction[]; transfers: AccountTransfer[] }) {
@@ -13,7 +14,7 @@ export function AccountBalanceSummary({ accounts, transactions, transfers }: { a
   useEffect(() => {
     let stale = false;
     if (user) void getStore().listInvestmentAssets(user.uid).then((assets) => {
-      if (!stale) { setPortfolio(assets.reduce((sum, asset) => sum + Math.round(asset.quantity * (asset.quotePriceCents ?? 0)), 0)); setUnpriced(assets.filter((asset) => asset.quantity > 0 && asset.quotePriceCents == null).length); }
+      if (!stale) { setPortfolio(assets.reduce((sum, asset) => sum + (asset.quoteStatus === "delayed" && isPortfolioQuoteFresh(asset.quoteUpdatedAt) ? Math.round(asset.quantity * (asset.quotePriceCents ?? 0)) : 0), 0)); setUnpriced(assets.filter((asset) => asset.quantity > 0 && (asset.quotePriceCents == null || asset.quoteStatus !== "delayed" || !isPortfolioQuoteFresh(asset.quoteUpdatedAt))).length); }
     });
     return () => { stale = true; };
   }, [user, transactions]);

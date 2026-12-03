@@ -327,11 +327,11 @@ export const firestoreStore: DataStore = {
   listInvestmentDividends: async (uid) => (await getDocs(investmentCollection(uid, "investmentDividends"))).docs.map((item) => ({ id: item.id, ...item.data() } as InvestmentDividend)),
   saveInvestmentDividend: (uid, item) => writeOptional(() => setDoc(investmentDocument(uid, "investmentDividends", item.id), item)),
   deleteInvestmentDividend: (uid, id) => writeOptional(() => deleteDoc(investmentDocument(uid, "investmentDividends", id))),
-  saveInvestmentBundle: (uid, operation, asset, cashTx) => writeOptional(() => runTransaction(db(), async (transaction) => {
+  saveInvestmentBundle: (uid, operation, assets, cashTx) => writeOptional(() => runTransaction(db(), async (transaction) => {
     const account = await transaction.get(accountDoc(uid, operation.accountId));
     if (!account.exists()) throw new Error("A conta selecionada não existe mais.");
     transaction.set(investmentDocument(uid, "investmentOperations", operation.id), operation);
-    transaction.set(investmentDocument(uid, "investmentAssets", asset.id), asset);
+    for (const asset of Array.isArray(assets) ? assets : [assets]) transaction.set(investmentDocument(uid, "investmentAssets", asset.id), asset);
     transaction.set(txDoc(uid, cashTx.id), cashTx);
   })),
   deleteInvestmentBundle: (uid, operationId, cashTransactionId, asset) => writeOptional(() => runTransaction(db(), async (transaction) => {

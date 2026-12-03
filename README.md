@@ -67,8 +67,9 @@ O projeto oferece dois modos de utilização:
 
 - Cadastro de ações e FIIs negociados na B3, com operações de compra/venda, posição, preço médio e proventos.
 - Compras e vendas movimentam a conta escolhida sem aparecer como despesa/receita convencional; o valor das posições integra o patrimônio total.
-- Cotações da brapi.dev são identificadas como atrasadas. O app atualiza em intervalos de 15 minutos e preserva o último valor se o provedor falhar.
-- Para consultar tickers além do sandbox gratuito da API, configure `BRAPI_API_KEY` no servidor. Nenhuma contratação é feita pelo app.
+- Cotações da brapi.dev são identificadas como atrasadas e incluem o horário informado pelo provedor. O app verifica a carteira a cada 30 minutos e não usa cotações com mais de 35 minutos no valor atual.
+- A rota usa o endpoint v2 de cotações, mantém a chave no servidor e consulta um ticker por chamada para compatibilidade com o plano gratuito. A resposta fica em cache por ticker por 30 minutos; indisponibilidade e limites são apresentados como cotação indisponível.
+- Sem chave, a brapi libera quatro ações para teste e alguns FIIs; para outros tickers, configure `BRAPI_API_KEY` no servidor. O plano gratuito documenta 15.000 chamadas por ciclo e atraso aproximado de 30 minutos; limite agregado pode ser atingido em carteiras grandes ou com muitos usuários. Nenhum plano pago é contratado pelo app.
 
 ### Categorias e personalização
 
@@ -178,9 +179,9 @@ Sem essa chave, o usuário ainda pode digitar e, quando suportado, utilizar o re
 
 ### Cotações da carteira
 
-A carteira usa a API REST da [brapi.dev](https://brapi.dev/docs) por uma rota do servidor, sem expor a chave no navegador. PETR4, VALE3, MGLU3, ITUB4 e, para FII, MXRF11 e HGLG11 aparecem na documentação como tickers consultáveis sem chave; para outros ativos, é necessário configurar `BRAPI_API_KEY`. Sem chave, a integração consulta um ticker por solicitação ao provedor. A API informa atualização a cada 15 minutos no plano Startup e a cada 5 minutos no Pro; o app consulta a cada 15 minutos. O plano gratuito tem cota e cobertura limitadas.
+A carteira usa o endpoint v2 de cotações da [brapi.dev](https://brapi.dev/docs) por uma rota autenticada no servidor, sem expor a chave no navegador. A documentação atual descreve suporte a ações e FIIs no endpoint; PETR4, VALE3, MGLU3 e ITUB4 estão disponíveis para teste sem chave. Para outros tickers, configure `BRAPI_API_KEY`. A integração consulta um ticker por solicitação e aplica cache por ticker de 30 minutos, respeitando o limite de uma chamada por requisição no plano gratuito.
 
-A brapi declara que não é distribuidora licenciada pela B3, não fornece dados em tempo real ou SLA, e seus termos restringem a redistribuição dos dados. Por isso as cotações são sempre apresentadas como atrasadas e a chave fica desativada até ser configurada; em erro ou sem atualização, aparecem indisponíveis. Os planos Startup/Pro divulgados têm cobrança (Startup a R$ 99,99/mês equivalente na cobrança anual, R$ 1.199,90 cobrados por ano, conforme a página de preços consultada em dezembro de 2026). A integração não contrata plano nem inclui chave. Confirme com o provedor se os termos permitem o uso pretendido em produto multiusuário e revise cobertura/preço vigentes antes de habilitar em produção.
+A brapi não fornece cotações em tempo real: o plano gratuito informa atraso aproximado de 30 minutos, Startup de 15 minutos e Pro de 5 minutos. A integração rotula os dados como atrasados, mostra horário do provedor e considera indisponíveis cotações com mais de 35 minutos; em falha, o último valor fica preservado para referência, mas não entra nos cálculos atuais. A cota grátis documentada é de 15.000 chamadas por ciclo; como a cota pode ser compartilhada pela chave de servidor, usuários e carteiras grandes podem atingir o limite. Os planos Startup/Pro são pagos. Nenhum serviço pago foi contratado nem chave incluída pelo app. Verifique os termos do provedor para o uso multiusuário e a cobertura de cada ticker.
 
 ## Scripts disponíveis
 
